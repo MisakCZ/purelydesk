@@ -52,6 +52,7 @@
             "@php artisan config:clear --ansi",
             "@php artisan test"
         ],
+        "test-safety": "@bash tests/check-test-safety.sh",
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi"

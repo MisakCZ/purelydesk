@@ -88,6 +88,8 @@ flowchart TD
 
 Veřejné komentáře jsou součástí konverzace viditelné zadavateli. Veřejný komentář může mít až dvě úrovně veřejných odpovědí; hlubší vnořená vlákna nejsou záměrně součástí workflow. Interní poznámky jsou pracovní kontext pouze pro oprávněné řešitele a adminy. Tyto dvě komunikační vrstvy musí zůstat oddělené.
 
+Textová pole popisu, veřejných komentářů a interních poznámek zůstávají běžnými textovými poli. Při vložení se adresy začínající `http://` nebo `https://` označí jako bezpečné aktivní odkazy. Klávesové zkratky `Ctrl+B`, `Ctrl+I` a `Ctrl+U` vloží omezené značky pro tučné písmo, kurzívu a podtržení; nejde o plnohodnotný editor ani obecnou podporu Markdownu.
+
 Přílohy mohou patřit k ticketu nebo k veřejnému komentáři. Soubory příloh se ukládají mimo public webroot a náhled/stahování prochází přes Laravel controllery s kontrolou oprávnění.
 
 ```mermaid

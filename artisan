@@ -6,6 +6,18 @@ use Symfony\Component\Console\Input\ArgvInput;
 
 define('LARAVEL_START', microtime(true));
 
+$arguments = array_slice($_SERVER['argv'] ?? [], 1);
+
+if (in_array('test', $arguments, true) && is_file(__DIR__.'/bootstrap/cache/config.php')) {
+    fwrite(STDERR, implode(PHP_EOL, [
+        'PurelyDesk tests were stopped to protect a non-test database.',
+        '- Laravel configuration cache exists at bootstrap/cache/config.php.',
+        'Run `php artisan config:clear` and verify APP_ENV=testing, DB_CONNECTION=sqlite, and DB_DATABASE=:memory: before retrying.',
+        '',
+    ]));
+    exit(86);
+}
+
 // Register the Composer autoloader...
 require __DIR__.'/vendor/autoload.php';
 

@@ -9,7 +9,7 @@
         <div class="comment-time">{{ $comment->created_at?->locale($locale)->translatedFormat($dateTimeFormat) ?? __('tickets.common.not_available') }}</div>
     </div>
     <div class="comment-body">
-        {!! nl2br(e($comment->body)) !!}
+        <x-helpdesk-text :text="$comment->body" />
     </div>
 
     @include('tickets._attachments', [
@@ -62,7 +62,7 @@
             @endif
 
             <div>
-                <textarea class="textarea" name="body" required>{{ $replyParentId === (string) $comment->id ? old('body') : '' }}</textarea>
+                <textarea class="textarea" name="body" data-helpdesk-formatting required>{{ $replyParentId === (string) $comment->id ? old('body') : '' }}</textarea>
                 @if ($replyParentId === (string) $comment->id && $commentErrors->has('body'))
                     <div class="field-error">{{ $commentErrors->first('body') }}</div>
                 @endif

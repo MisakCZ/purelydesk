@@ -1676,7 +1676,7 @@
                         <article class="detail-card full">
                             <span class="detail-label">{{ __('tickets.show.original_version.description') }}</span>
                             <div class="detail-value">
-                                {!! nl2br(e($originalSnapshot['description'] ?? __('tickets.common.not_available'))) !!}
+                                <x-helpdesk-text :text="$originalSnapshot['description'] ?? __('tickets.common.not_available')" />
                             </div>
                         </article>
                     </section>
@@ -2150,7 +2150,7 @@
                         </div>
 
                         <div class="detail-value content-description">
-                            {!! nl2br(e($ticket->description ?? __('tickets.common.not_available'))) !!}
+                            <x-helpdesk-text :text="$ticket->description ?? __('tickets.common.not_available')" />
                         </div>
 
                         @if ($ticket->directAttachments->isNotEmpty())
@@ -2386,7 +2386,7 @@
                         @endif
 
                         <div>
-                            <textarea class="textarea" name="body" required>{{ $replyParentId === '' ? old('body') : '' }}</textarea>
+                            <textarea class="textarea" name="body" data-helpdesk-formatting required>{{ $replyParentId === '' ? old('body') : '' }}</textarea>
                             @if ($commentErrors->has('body'))
                                 <div class="field-error">{{ $commentErrors->first('body') }}</div>
                             @endif
@@ -2477,7 +2477,7 @@
                                         <div class="comment-time">{{ $note->created_at?->locale($locale)->translatedFormat($dateTimeFormat) ?? __('tickets.common.not_available') }}</div>
                                     </div>
                                     <div class="comment-body">
-                                        {!! nl2br(e($note->body)) !!}
+                                        <x-helpdesk-text :text="$note->body" />
                                     </div>
                                 </article>
                             @endforeach
@@ -2509,7 +2509,7 @@
                             @endif
 
                             <div>
-                                <textarea class="textarea" name="note_body" required>{{ old('note_body') }}</textarea>
+                                <textarea class="textarea" name="note_body" data-helpdesk-formatting required>{{ old('note_body') }}</textarea>
                                 @if ($internalNoteErrors->has('note_body'))
                                     <div class="field-error">{{ $internalNoteErrors->first('note_body') }}</div>
                                 @endif
@@ -2590,6 +2590,7 @@
 @endsection
 
 @push('scripts')
+    <script type="module" src="{{ asset('js/helpdesk-textarea-formatting.js') }}"></script>
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             const syncBadgeSwitcher = (switcher) => {

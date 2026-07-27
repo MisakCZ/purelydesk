@@ -88,6 +88,8 @@ flowchart TD
 
 Public comments are part of the requester-visible conversation. A public comment can have up to two levels of public replies; deeper nested threads are intentionally not part of the workflow. Internal notes are staff-only context for authorized solvers and admins. These two communication streams must remain separate.
 
+Description, public-comment, and internal-note fields remain plain text areas. Pasted addresses beginning with `http://` or `https://` are marked as safe active links. The `Ctrl+B`, `Ctrl+I`, and `Ctrl+U` shortcuts insert limited markers for bold, italic, and underline formatting; this is not a full editor or general Markdown support.
+
 Attachments can belong to tickets or public comments. Attachment files are stored outside the public webroot, and preview/download actions go through Laravel controllers with authorization checks.
 
 ```mermaid
