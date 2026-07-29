@@ -272,6 +272,78 @@ class TicketAttachmentTest extends TestCase
             ->assertSee(route('ticket-attachments.preview', $attachment), false);
     }
 
+    public function test_clipboard_paste_targets_only_textareas_with_attachment_inputs(): void
+    {
+        $requester = $this->createUserWithRole($this->userRole);
+        $solver = $this->createUserWithRole($this->solverRole);
+        $ticket = $this->createTicket(['requester' => $requester]);
+        $ticket->comments()->create([
+            'user_id' => $requester->id,
+            'visibility' => 'public',
+            'body' => 'Comment with reply form.',
+        ]);
+
+        $createResponse = $this->actingAs($requester)->get(route('tickets.create'));
+
+        $createResponse->assertOk();
+        $createResponse
+            ->assertSee('js/helpdesk-attachments.js?v=', false)
+            ->assertSee('js/helpdesk-textarea-formatting.js?v=', false);
+        $this->assertSame(
+            1,
+            preg_match_all(
+                '/<textarea\b[^>]*\bdata-helpdesk-attachment-paste\b[^>]*>/su',
+                $createResponse->getContent(),
+            ),
+        );
+        $this->assertSame(
+            1,
+            preg_match_all(
+                '/<input\b[^>]*\bdata-attachment-input\b[^>]*>/su',
+                $createResponse->getContent(),
+            ),
+        );
+
+        $editResponse = $this->actingAs($requester)->get(route('tickets.edit', $ticket));
+
+        $editResponse->assertOk();
+        $this->assertSame(
+            0,
+            preg_match_all(
+                '/<textarea\b[^>]*\bdata-helpdesk-attachment-paste\b[^>]*>/su',
+                $editResponse->getContent(),
+            ),
+        );
+        $this->assertSame(
+            0,
+            preg_match_all(
+                '/<input\b[^>]*\bdata-attachment-input\b[^>]*>/su',
+                $editResponse->getContent(),
+            ),
+        );
+
+        $detailResponse = $this->actingAs($solver)->get(route('tickets.show', $ticket));
+        $detailContent = $detailResponse->getContent();
+
+        $detailResponse
+            ->assertOk()
+            ->assertSee('name="note_body"', false);
+        $this->assertSame(
+            2,
+            preg_match_all(
+                '/<textarea\b[^>]*\bdata-helpdesk-attachment-paste\b[^>]*>/su',
+                $detailContent,
+            ),
+        );
+        $this->assertSame(
+            2,
+            preg_match_all(
+                '/<input\b[^>]*\bdata-attachment-input\b[^>]*>/su',
+                $detailContent,
+            ),
+        );
+    }
+
     private function createUserWithRole(Role $role, array $attributes = []): User
     {
         $user = User::factory()->create($attributes);

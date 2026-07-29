@@ -128,7 +128,8 @@ class TicketTextFormattingTest extends TestCase
         $this->actingAs($requester)
             ->get(route('tickets.create'))
             ->assertOk()
-            ->assertSee('name="description" data-helpdesk-formatting', false);
+            ->assertSee('data-helpdesk-formatting', false)
+            ->assertSee('data-helpdesk-attachment-paste', false);
 
         $this->actingAs($requester)
             ->post(route('tickets.store'), [

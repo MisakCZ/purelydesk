@@ -2170,138 +2170,6 @@
                     });
                 }
 
-                const formatFileSize = (bytes) => {
-                    if (bytes < 1024) {
-                        return `${bytes} B`;
-                    }
-
-                    if (bytes < 1024 * 1024) {
-                        return `${(bytes / 1024).toFixed(1).replace('.', ',')} KB`;
-                    }
-
-                    return `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
-                };
-
-                document.querySelectorAll('[data-attachment-input]').forEach((input) => {
-                    const queue = input.parentElement?.querySelector('[data-attachment-queue]');
-
-                    if (! queue || typeof DataTransfer === 'undefined') {
-                        return;
-                    }
-
-                    const files = [];
-                    const maxFiles = Number(input.dataset.maxFiles || 10);
-                    const maxSize = Number(input.dataset.maxSize || 0);
-                    const allowedExtensions = (input.dataset.allowedExtensions || '')
-                        .split(',')
-                        .map((extension) => extension.trim().toLowerCase())
-                        .filter(Boolean);
-
-                    const fileKey = (file) => `${file.name}:${file.size}:${file.lastModified}`;
-                    const isAllowedType = (file) => {
-                        if (allowedExtensions.length === 0) {
-                            return true;
-                        }
-
-                        const extension = file.name.includes('.')
-                            ? file.name.split('.').pop().toLowerCase()
-                            : '';
-
-                        return allowedExtensions.includes(extension);
-                    };
-                    const syncInput = () => {
-                        const transfer = new DataTransfer();
-                        files.forEach((file) => transfer.items.add(file));
-                        input.files = transfer.files;
-                    };
-                    const render = (message = '') => {
-                        queue.innerHTML = '';
-
-                        if (message !== '') {
-                            const error = document.createElement('div');
-                            error.className = 'attachment-queue-error';
-                            error.textContent = message;
-                            queue.appendChild(error);
-                        }
-
-                        if (files.length === 0) {
-                            const empty = document.createElement('div');
-                            empty.className = 'attachment-queue-empty';
-                            empty.textContent = input.dataset.labelEmpty || '';
-                            queue.appendChild(empty);
-
-                            return;
-                        }
-
-                        const list = document.createElement('ul');
-                        list.className = 'attachment-queue-list';
-
-                        files.forEach((file, index) => {
-                            const item = document.createElement('li');
-                            item.className = 'attachment-queue-item';
-
-                            const name = document.createElement('span');
-                            name.className = 'attachment-queue-name';
-                            name.textContent = file.name;
-
-                            const size = document.createElement('span');
-                            size.className = 'attachment-queue-size';
-                            size.textContent = formatFileSize(file.size);
-
-                            const remove = document.createElement('button');
-                            remove.className = 'attachment-queue-remove';
-                            remove.type = 'button';
-                            remove.title = input.dataset.labelRemove || '';
-                            remove.setAttribute('aria-label', input.dataset.labelRemove || '');
-                            remove.textContent = '×';
-                            remove.addEventListener('click', () => {
-                                files.splice(index, 1);
-                                syncInput();
-                                render();
-                            });
-
-                            item.append(name, size, remove);
-                            list.appendChild(item);
-                        });
-
-                        queue.appendChild(list);
-                    };
-
-                    input.addEventListener('change', () => {
-                        let message = '';
-                        const knownFiles = new Set(files.map(fileKey));
-
-                        Array.from(input.files).forEach((file) => {
-                            if (files.length >= maxFiles) {
-                                message = input.dataset.labelTooMany || '';
-                                return;
-                            }
-
-                            if (maxSize > 0 && file.size > maxSize) {
-                                message = input.dataset.labelTooLarge || '';
-                                return;
-                            }
-
-                            if (! isAllowedType(file)) {
-                                message = input.dataset.labelType || '';
-                                return;
-                            }
-
-                            const key = fileKey(file);
-
-                            if (! knownFiles.has(key)) {
-                                files.push(file);
-                                knownFiles.add(key);
-                            }
-                        });
-
-                        syncInput();
-                        render(message);
-                    });
-
-                    render();
-                });
-
                 const lightbox = document.querySelector('[data-attachment-lightbox-modal]');
 
                 if (lightbox) {
@@ -2399,6 +2267,14 @@
                 }
             });
         </script>
+        <script
+            type="module"
+            src="{{ asset('js/helpdesk-attachments.js') }}?v={{ substr(sha1_file(public_path('js/helpdesk-attachments.js')), 0, 12) }}"
+        ></script>
+        <script
+            type="module"
+            src="{{ asset('js/helpdesk-textarea-formatting.js') }}?v={{ substr(sha1_file(public_path('js/helpdesk-textarea-formatting.js')), 0, 12) }}"
+        ></script>
         @stack('scripts')
     </body>
 </html>

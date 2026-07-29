@@ -27,6 +27,8 @@ To je nezbytné pro interní a privátní tickety. Přímá storage URL se nesm�
 
 UI podporuje výběr příloh ve více krocích před odesláním formuláře. Nově vybrané soubory se přidají do existující fronty a lze je před odesláním odebrat.
 
+V popisu nového ticketu a ve formulářích veřejných komentářů lze pomocí `Ctrl+V` nebo `Cmd+V` přidat podporovaný obrázek ze schránky. Obrázek se zařadí do stejné fronty a uloží se jako běžná příloha; nevkládá se přímo do textu. Dostupnost závisí na podpoře schránky v prohlížeči.
+
 Jde pouze o pohodlí v prohlížeči. Autoritativní zůstává serverová validace.
 
 ## Lightbox galerie obrázků

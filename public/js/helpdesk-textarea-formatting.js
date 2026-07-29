@@ -49,7 +49,12 @@ export const wrapSelection = (textarea, openingTag, closingTag) => {
 };
 
 const handleFormattingShortcut = (event) => {
-    const textarea = event.currentTarget;
+    const textarea = event.target;
+
+    if (! textarea?.matches?.(supportedSelector)) {
+        return;
+    }
+
     const key = event.key.toLowerCase();
     const tags = formattingTags[key];
 
@@ -62,7 +67,12 @@ const handleFormattingShortcut = (event) => {
 };
 
 const handleUrlPaste = (event) => {
-    const textarea = event.currentTarget;
+    const textarea = event.target;
+
+    if (! textarea?.matches?.(supportedSelector)) {
+        return;
+    }
+
     const clipboardText = event.clipboardData?.getData('text/plain');
 
     if (! clipboardText) {
@@ -88,8 +98,6 @@ const handleUrlPaste = (event) => {
 };
 
 if (typeof document !== 'undefined') {
-    document.querySelectorAll(supportedSelector).forEach((textarea) => {
-        textarea.addEventListener('keydown', handleFormattingShortcut);
-        textarea.addEventListener('paste', handleUrlPaste);
-    });
+    document.addEventListener('keydown', handleFormattingShortcut);
+    document.addEventListener('paste', handleUrlPaste);
 }

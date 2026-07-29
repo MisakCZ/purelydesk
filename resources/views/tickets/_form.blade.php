@@ -117,7 +117,14 @@
 
     <div class="field field-full">
         <label class="label" for="description">{{ __('tickets.form.labels.description') }}</label>
-        <textarea class="textarea" id="description" name="description" data-helpdesk-formatting required>{{ $descriptionValue }}</textarea>
+        <textarea
+            class="textarea"
+            id="description"
+            name="description"
+            data-helpdesk-formatting
+            @if (! $ticket) data-helpdesk-attachment-paste @endif
+            required
+        >{{ $descriptionValue }}</textarea>
         <div class="hint">{{ __('tickets.form.hints.description') }}</div>
         @if ($viewErrors->has('description'))
             <div class="field-error">{{ $viewErrors->first('description') }}</div>
@@ -133,9 +140,3 @@
         </div>
     @endif
 </div>
-
-@once
-    @push('scripts')
-        <script type="module" src="{{ asset('js/helpdesk-textarea-formatting.js') }}"></script>
-    @endpush
-@endonce

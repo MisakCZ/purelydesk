@@ -2386,7 +2386,7 @@
                         @endif
 
                         <div>
-                            <textarea class="textarea" name="body" data-helpdesk-formatting required>{{ $replyParentId === '' ? old('body') : '' }}</textarea>
+                            <textarea class="textarea" name="body" data-helpdesk-formatting data-helpdesk-attachment-paste required>{{ $replyParentId === '' ? old('body') : '' }}</textarea>
                             @if ($commentErrors->has('body'))
                                 <div class="field-error">{{ $commentErrors->first('body') }}</div>
                             @endif
@@ -2590,7 +2590,6 @@
 @endsection
 
 @push('scripts')
-    <script type="module" src="{{ asset('js/helpdesk-textarea-formatting.js') }}"></script>
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             const syncBadgeSwitcher = (switcher) => {

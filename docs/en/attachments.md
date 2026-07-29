@@ -27,6 +27,8 @@ This is required for internal and private tickets. A direct storage URL must not
 
 The UI supports selecting attachments in multiple steps before submitting a form. Newly selected files are added to the existing queue and can be removed before submission.
 
+In the new-ticket description and public-comment forms, `Ctrl+V` or `Cmd+V` can add a supported clipboard image. The image enters the same queue and is stored as a regular attachment; it is not embedded in the text. Availability depends on clipboard support in the browser.
+
 This is a browser convenience feature only. Server-side validation remains authoritative.
 
 ## Image Lightbox Gallery

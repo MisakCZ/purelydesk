@@ -62,7 +62,7 @@
             @endif
 
             <div>
-                <textarea class="textarea" name="body" data-helpdesk-formatting required>{{ $replyParentId === (string) $comment->id ? old('body') : '' }}</textarea>
+                <textarea class="textarea" name="body" data-helpdesk-formatting data-helpdesk-attachment-paste required>{{ $replyParentId === (string) $comment->id ? old('body') : '' }}</textarea>
                 @if ($replyParentId === (string) $comment->id && $commentErrors->has('body'))
                     <div class="field-error">{{ $commentErrors->first('body') }}</div>
                 @endif
