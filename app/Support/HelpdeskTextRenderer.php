@@ -50,6 +50,15 @@ final class HelpdeskTextRenderer
                 }
             }
 
+            [$renderedUrl, $newOffset] = $this->renderBareUrl($text, $offset);
+
+            if ($newOffset !== null) {
+                $html .= $renderedUrl;
+                $offset = $newOffset;
+
+                continue;
+            }
+
             $format = $depth < self::MAX_NESTING_DEPTH
                 ? $this->formatAt($text, $offset)
                 : null;
@@ -106,9 +115,59 @@ final class HelpdeskTextRenderer
         $safeUrl = htmlspecialchars($url, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
         return [
-            '<a href="'.$safeUrl.'" target="_blank" rel="noopener noreferrer nofollow">'.$escapedUrl.'</a>',
+            $this->link($safeUrl, $escapedUrl),
             $newOffset,
         ];
+    }
+
+    /**
+     * @return array{string, ?int}
+     */
+    private function renderBareUrl(string $text, int $offset): array
+    {
+        if (! preg_match('/\Ahttps?:\/\/[^\s<>\[\]]+/iu', substr($text, $offset), $match)) {
+            return ['', null];
+        }
+
+        $escapedCandidate = $match[0];
+        $candidate = html_entity_decode($escapedCandidate, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        [$url, $punctuation] = $this->splitTrailingPunctuation($candidate);
+
+        if (! $this->isAllowedUrl($url)) {
+            return ['', null];
+        }
+
+        $safeUrl = htmlspecialchars($url, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $safePunctuation = htmlspecialchars($punctuation, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+        return [
+            $this->link($safeUrl, $safeUrl).$safePunctuation,
+            $offset + strlen($escapedCandidate),
+        ];
+    }
+
+    /**
+     * @return array{string, string}
+     */
+    private function splitTrailingPunctuation(string $candidate): array
+    {
+        $url = rtrim($candidate, '.,;:!?');
+        $punctuation = substr($candidate, strlen($url));
+
+        while (
+            str_ends_with($url, ')')
+            && substr_count($url, ')') > substr_count($url, '(')
+        ) {
+            $url = substr($url, 0, -1);
+            $punctuation = ')'.$punctuation;
+        }
+
+        return [$url, $punctuation];
+    }
+
+    private function link(string $safeUrl, string $safeLabel): string
+    {
+        return '<a href="'.$safeUrl.'" target="_blank" rel="noopener noreferrer nofollow">'.$safeLabel.'</a>';
     }
 
     private function isAllowedUrl(string $url): bool

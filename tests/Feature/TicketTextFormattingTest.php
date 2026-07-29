@@ -63,7 +63,7 @@ class TicketTextFormattingTest extends TestCase
         $requester = $this->createUser($this->userRole);
         $solver = $this->createUser($this->solverRole);
         $ticket = $this->createTicket($requester, [
-            'description' => '**Important** description with [url]https://example.org/docs[/url] <script>alert(1)</script>',
+            'description' => '**Important** description with [url]https://example.org/docs[/url], bare https://example.org/plain and <script>alert(1)</script>',
         ]);
         $ticket->comments()->create([
             'user_id' => $requester->id,
@@ -82,6 +82,10 @@ class TicketTextFormattingTest extends TestCase
             ->assertSee('<strong>Important</strong>', false)
             ->assertSee(
                 '<a href="https://example.org/docs" target="_blank" rel="noopener noreferrer nofollow">https://example.org/docs</a>',
+                false,
+            )
+            ->assertSee(
+                '<a href="https://example.org/plain" target="_blank" rel="noopener noreferrer nofollow">https://example.org/plain</a>',
                 false,
             )
             ->assertSee('&lt;script&gt;alert(1)&lt;/script&gt;', false)

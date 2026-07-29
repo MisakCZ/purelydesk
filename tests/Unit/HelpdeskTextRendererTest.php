@@ -20,8 +20,8 @@ class HelpdeskTextRendererTest extends TestCase
     {
         $this->assertSame('Plain text &amp; details', $this->render('Plain text & details'));
         $this->assertSame(
-            'Existing https://example.org link stays plain text',
-            $this->render('Existing https://example.org link stays plain text'),
+            'Existing '.$this->link('https://example.org').' link is active',
+            $this->render('Existing https://example.org link is active'),
         );
         $this->assertSame(
             'Příliš žluťoučký kůň',
@@ -52,6 +52,59 @@ class HelpdeskTextRendererTest extends TestCase
         );
     }
 
+    public function test_standalone_and_sentence_urls_are_automatically_linked(): void
+    {
+        $this->assertSame(
+            $this->link('https://example.org/docs'),
+            $this->render('https://example.org/docs'),
+        );
+        $this->assertSame(
+            'Documentation is at '.$this->link('http://example.org/help').' for reference.',
+            $this->render('Documentation is at http://example.org/help for reference.'),
+        );
+    }
+
+    public function test_multiple_bare_urls_are_linked_independently(): void
+    {
+        $this->assertSame(
+            'Use '.$this->link('https://example.org/one').' or '.$this->link('http://example.org/two').'.',
+            $this->render('Use https://example.org/one or http://example.org/two.'),
+        );
+    }
+
+    public function test_sentence_punctuation_stays_outside_bare_links(): void
+    {
+        $this->assertSame(
+            $this->link('https://example.org/one').'. '
+                .$this->link('https://example.org/two').', ('
+                .$this->link('https://example.org/three').').',
+            $this->render(
+                'https://example.org/one. https://example.org/two, (https://example.org/three).',
+            ),
+        );
+        $this->assertSame(
+            $this->link('https://example.org/function_(test)').'.',
+            $this->render('https://example.org/function_(test).'),
+        );
+    }
+
+    public function test_explicit_and_bare_urls_can_be_combined_without_double_linking(): void
+    {
+        $rendered = $this->render(
+            '[url]https://example.org/explicit[/url] and https://example.org/bare',
+        );
+
+        $this->assertSame(
+            $this->link('https://example.org/explicit').' and '.$this->link('https://example.org/bare'),
+            $rendered,
+        );
+        $this->assertSame(2, substr_count($rendered, '<a href='));
+        $this->assertSame(
+            1,
+            substr_count($this->render('[url]https://example.org/explicit[/url]'), '<a href='),
+        );
+    }
+
     public function test_disallowed_or_malformed_urls_remain_inert_text(): void
     {
         $this->assertSame(
@@ -66,6 +119,10 @@ class HelpdeskTextRendererTest extends TestCase
             '[url]https://example.org/&quot; onclick=&quot;alert(1)[/url]',
             $this->render('[url]https://example.org/" onclick="alert(1)[/url]'),
         );
+        $this->assertSame(
+            'javascript:alert(1) data:text/html,alert(1)',
+            $this->render('javascript:alert(1) data:text/html,alert(1)'),
+        );
     }
 
     public function test_formatting_never_unescapes_html_content(): void
@@ -73,6 +130,10 @@ class HelpdeskTextRendererTest extends TestCase
         $this->assertSame(
             '<strong>&lt;img src=x onerror=alert(1)&gt;</strong>',
             $this->render('**<img src=x onerror=alert(1)>**'),
+        );
+        $this->assertSame(
+            '&lt;script&gt;alert(1)&lt;/script&gt; '.$this->link('https://example.org/safe'),
+            $this->render('<script>alert(1)</script> https://example.org/safe'),
         );
     }
 
@@ -107,5 +168,10 @@ class HelpdeskTextRendererTest extends TestCase
     private function render(string $text): string
     {
         return $this->renderer->render($text)->toHtml();
+    }
+
+    private function link(string $url): string
+    {
+        return '<a href="'.$url.'" target="_blank" rel="noopener noreferrer nofollow">'.$url.'</a>';
     }
 }
