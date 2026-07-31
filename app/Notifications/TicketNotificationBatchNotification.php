@@ -30,8 +30,8 @@ class TicketNotificationBatchNotification extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
-        $locale = $notifiable instanceof User && $notifiable->preferred_locale
-            ? $notifiable->preferred_locale
+        $locale = $notifiable instanceof User
+            ? ($notifiable->preferredLocale() ?? app()->getLocale())
             : app()->getLocale();
         $ticket = $this->batch->ticket;
         $number = $ticket->ticket_number ?? __('tickets.common.no_number', [], $locale);

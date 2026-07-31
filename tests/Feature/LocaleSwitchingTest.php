@@ -44,6 +44,26 @@ class LocaleSwitchingTest extends TestCase
             ->assertDontSeeText('Tickets');
     }
 
+    public function test_authenticated_ui_locale_is_persisted_for_background_notifications(): void
+    {
+        $user = User::factory()->create([
+            'preferred_locale' => null,
+        ]);
+
+        $this->actingAs($user)
+            ->withSession([
+                LocaleManager::SESSION_KEY => 'cs',
+            ])
+            ->get(route('tickets.index'))
+            ->assertOk()
+            ->assertSeeText('Seznam ticketů');
+
+        $this->assertDatabaseHas('users', [
+            'id' => $user->id,
+            'preferred_locale' => 'cs',
+        ]);
+    }
+
     public function test_guest_locale_selection_falls_back_to_session_and_cookie(): void
     {
         $this->from(route('login'))

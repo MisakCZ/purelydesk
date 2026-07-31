@@ -69,12 +69,30 @@ class LocaleManager
         app()->setLocale($locale);
         $request->setLocale($locale);
         $request->session()->put(self::SESSION_KEY, $locale);
+        $this->persistAuthenticatedUserLocale($locale);
 
         if ($request->cookie(self::COOKIE_KEY) !== $locale) {
             Cookie::queue(cookie()->forever(self::COOKIE_KEY, $locale));
         }
 
         return $locale;
+    }
+
+    private function persistAuthenticatedUserLocale(string $locale): void
+    {
+        $authenticatedUser = auth()->user();
+
+        if (
+            ! $this->supportsPreferredLocale()
+            || ! $authenticatedUser instanceof User
+            || $authenticatedUser->preferred_locale === $locale
+        ) {
+            return;
+        }
+
+        $authenticatedUser->forceFill([
+            'preferred_locale' => $locale,
+        ])->saveQuietly();
     }
 
     public function persistSelection(Request $request, string $locale): string

@@ -36,7 +36,9 @@ class TicketEventNotification extends Notification
             'requester:id,name,display_name,username,email',
         ]);
 
-        $locale = $notifiable->preferred_locale ?: app()->getLocale();
+        $locale = $notifiable instanceof User
+            ? ($notifiable->preferredLocale() ?? app()->getLocale())
+            : app()->getLocale();
         $number = $this->ticket->ticket_number ?? __('tickets.common.no_number', [], $locale);
         $eventLabel = __("notifications.ticket.events.{$this->event}", [], $locale);
 

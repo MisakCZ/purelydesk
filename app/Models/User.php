@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Contracts\Translation\HasLocalePreference;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
@@ -30,7 +31,7 @@ use Illuminate\Notifications\Notifiable;
     'last_login_at',
 ])]
 #[Hidden(['password', 'remember_token'])]
-class User extends Authenticatable
+class User extends Authenticatable implements HasLocalePreference
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
@@ -49,6 +50,15 @@ class User extends Authenticatable
             ?: $this->name
             ?: $this->username
             ?: (string) $this->email;
+    }
+
+    public function preferredLocale(): ?string
+    {
+        $locale = strtolower(trim((string) $this->preferred_locale));
+
+        return in_array($locale, config('helpdesk.supported_locales', []), true)
+            ? $locale
+            : null;
     }
 
     public function loginName(): string

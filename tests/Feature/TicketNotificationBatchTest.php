@@ -595,6 +595,33 @@ class TicketNotificationBatchTest extends TestCase
         $this->assertStringEndsWith('@example.org', $mail->replyTo[0][0]);
     }
 
+    public function test_scheduler_sends_waiting_user_summary_in_recipient_czech_locale(): void
+    {
+        Notification::fake();
+        CarbonImmutable::setTestNow('2026-07-21 10:00:00');
+        $requester = $this->createUser($this->userRole, ['preferred_locale' => 'cs']);
+        $solver = $this->createUser($this->solverRole, ['display_name' => 'Jan Řešitel']);
+        $ticket = $this->createTicket($requester, $solver);
+
+        $ticket->update(['ticket_status_id' => $this->waitingUserStatus->id]);
+        $this->notifications()->notify($ticket->refresh(), 'status_changed', $solver);
+
+        CarbonImmutable::setTestNow('2026-07-21 10:03:00');
+        $this->artisan('helpdesk:send-pending-notification-batches')->assertSuccessful();
+
+        Notification::assertSentTo(
+            $requester,
+            TicketNotificationBatchNotification::class,
+            function (TicketNotificationBatchNotification $notification, array $channels, User $notifiable): bool {
+                $mail = $notification->toMail($notifiable);
+
+                return str_contains($mail->subject, 'Čekáme na vaši odpověď')
+                    && in_array('Aktuálně čekáme na vaši odpověď.', $mail->introLines, true)
+                    && ! str_contains($mail->subject, 'We are waiting for your reply');
+            },
+        );
+    }
+
     private function notifications(): TicketNotificationService
     {
         return app(TicketNotificationService::class);
