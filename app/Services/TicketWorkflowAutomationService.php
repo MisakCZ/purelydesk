@@ -122,6 +122,10 @@ class TicketWorkflowAutomationService
 
         $targetSlug = (string) $targetStatus->slug;
         $now = CarbonImmutable::now();
+        $attributes = array_replace(
+            $attributes,
+            $this->waitingReminderAttributes($ticket, $targetSlug, $now),
+        );
 
         if ($targetSlug === 'resolved') {
             return array_replace($attributes, [
@@ -155,6 +159,36 @@ class TicketWorkflowAutomationService
         }
 
         return $attributes;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function waitingReminderAttributes(Ticket $ticket, string $targetSlug, CarbonImmutable $now): array
+    {
+        if (! Ticket::supportsWaitingStatusReminders()) {
+            return [];
+        }
+
+        $waitingSlugs = ['waiting_user', 'waiting_third_party'];
+
+        if (in_array($targetSlug, $waitingSlugs, true)) {
+            if ($ticket->hasStatusSlug($targetSlug)) {
+                return [];
+            }
+
+            $days = min(30, max(1, (int) config('helpdesk.notifications.mail.waiting_status_reminder_days', 5)));
+
+            return [
+                'waiting_reminder_due_at' => $now->addDays($days),
+                'waiting_reminder_sent_at' => null,
+            ];
+        }
+
+        return [
+            'waiting_reminder_due_at' => null,
+            'waiting_reminder_sent_at' => null,
+        ];
     }
 
     /**

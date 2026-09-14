@@ -115,6 +115,17 @@ The Laravel scheduler runs `helpdesk:send-pending-notification-batches` every mi
 
 Set `HELPDESK_MAIL_BATCH_NOTIFICATIONS=false` to preserve immediate per-event delivery. The global `HELPDESK_MAIL_NOTIFICATIONS=false` setting still disables all standard ticket notification e-mails.
 
+## One-Time Waiting Status Reminders
+
+```env
+HELPDESK_WAITING_STATUS_REMINDERS=true
+HELPDESK_WAITING_STATUS_REMINDER_DAYS=5
+```
+
+When `HELPDESK_WAITING_STATUS_REMINDERS=true`, the scheduler sends one reminder after `HELPDESK_WAITING_STATUS_REMINDER_DAYS` calendar days if the ticket is still in the applicable waiting state. For `waiting_user`, only the requester is notified. For `waiting_third_party`, only the current assignee with the solver role is notified. The recipient must be active, have an e-mail address, and still be allowed to view the ticket.
+
+Only one reminder is sent during a single waiting cycle. Leaving the waiting state cancels the pending reminder; entering either waiting state again starts a new period. The Laravel scheduler runs `helpdesk:send-waiting-status-reminders` hourly. During deployment, the migration gives tickets that are already waiting a safe new full configured period from the migration time, avoiding an immediate wave of old reminders.
+
 ## Experimental Inbound Replies from Local Maildir
 
 Inbound replies are processed from a local Postfix Maildir. The application does not use IMAP. This feature is experimental and currently only converts valid replies to existing ticket notifications into public comments on existing tickets.

@@ -154,6 +154,7 @@ class TicketEventNotification extends Notification
             'expected_resolution_at' => $this->ticket->expected_resolution_at?->locale($locale)->translatedFormat(__('tickets.formats.datetime', [], $locale))
                 ?? __('tickets.common.not_available', [], $locale),
             'old_expected_resolution_at' => $this->formatContextDate('old_expected_resolution_at', $locale),
+            'days' => (int) ($this->context['waiting_days'] ?? config('helpdesk.notifications.mail.waiting_status_reminder_days', 5)),
         ], $locale);
     }
 

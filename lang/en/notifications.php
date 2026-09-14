@@ -20,6 +20,8 @@ return [
             'expected_resolution_changed' => 'Expected resolution changed',
             'expected_resolution_due_soon' => 'Expected resolution is due soon',
             'expected_resolution_overdue' => 'Expected resolution is overdue',
+            'waiting_user_reminder' => 'Waiting for user reminder',
+            'waiting_third_party_reminder' => 'Waiting for third party reminder',
         ],
         'subject_events' => [
             'created' => ':name created a ticket.',
@@ -33,6 +35,8 @@ return [
             'expected_resolution_changed' => ':name changed the expected resolution date.',
             'expected_resolution_due_soon' => ':name is reminding you about an upcoming deadline.',
             'expected_resolution_overdue' => ':name is reminding you about an overdue deadline.',
+            'waiting_user_reminder' => ':name is reminding you that the ticket is waiting for your reply.',
+            'waiting_third_party_reminder' => ':name is reminding you that the ticket is waiting for a third party.',
         ],
         'lines' => [
             'originator' => 'From: :name',
@@ -59,6 +63,8 @@ return [
             'expected_resolution_changed' => 'The expected resolution changed from :old_expected_resolution_at to :expected_resolution_at.',
             'expected_resolution_due_soon' => 'The expected resolution date is :expected_resolution_at. If the deadline cannot be met, you can update the expected resolution date from the ticket detail/edit form. The requester will be notified by e-mail about the changed deadline. Please add a clear reason for the postponement, preferably as a public comment if the requester should see the reason.',
             'expected_resolution_overdue' => 'The expected resolution date :expected_resolution_at has passed. If the deadline cannot be met, you can update the expected resolution date from the ticket detail/edit form. The requester will be notified by e-mail about the changed deadline. Please add a clear reason for the postponement, preferably as a public comment if the requester should see the reason.',
+            'waiting_user_reminder' => 'The ticket has been in the “Waiting for user” state for :days days. Please add your reply in the ticket detail.',
+            'waiting_third_party_reminder' => 'The ticket has been in the “Waiting for third party” state for :days days. Please review its current progress and update the ticket if needed.',
         ],
     ],
     'ticket_batch' => [
@@ -90,6 +96,11 @@ return [
     'expected_resolution_deadlines' => [
         'console' => [
             'finished' => 'Expected resolution deadline reminders processed: :due_soon due soon, :overdue overdue.',
+        ],
+    ],
+    'waiting_status_reminders' => [
+        'console' => [
+            'finished' => 'Waiting status reminders processed: :waiting_user sent to requesters, :waiting_third_party sent to solvers, :skipped skipped.',
         ],
     ],
     'inbound' => [

@@ -133,6 +133,8 @@ return [
             'expected_resolution_deadline_notifications_enabled' => env('HELPDESK_EXPECTED_RESOLUTION_DEADLINE_NOTIFICATIONS', true),
             'expected_resolution_due_soon_hours' => (int) env('HELPDESK_EXPECTED_RESOLUTION_DUE_SOON_HOURS', 24),
             'expected_resolution_overdue_repeat_hours' => (int) env('HELPDESK_EXPECTED_RESOLUTION_OVERDUE_REPEAT_HOURS', 24),
+            'waiting_status_reminders_enabled' => env('HELPDESK_WAITING_STATUS_REMINDERS', true),
+            'waiting_status_reminder_days' => (int) env('HELPDESK_WAITING_STATUS_REMINDER_DAYS', 5),
         ],
     ],
 

@@ -46,7 +46,16 @@ Artisan::command('helpdesk:send-pending-notification-batches', function (): int 
     return $counts['failed'] > 0 ? 1 : 0;
 })->purpose('Send pending batched helpdesk ticket notifications');
 
+Artisan::command('helpdesk:send-waiting-status-reminders', function (): int {
+    $counts = app(\App\Services\WaitingStatusReminderNotificationService::class)->sendDueReminders();
+
+    $this->info(__('notifications.waiting_status_reminders.console.finished', $counts));
+
+    return 0;
+})->purpose('Send one-time reminders for tickets waiting on a user or third party');
+
 Schedule::command('helpdesk:close-resolved-tickets')->hourly();
 Schedule::command('helpdesk:fetch-inbound-mail')->everyFiveMinutes();
 Schedule::command('helpdesk:notify-expected-resolution-deadlines')->hourly();
 Schedule::command('helpdesk:send-pending-notification-batches')->everyMinute()->withoutOverlapping();
+Schedule::command('helpdesk:send-waiting-status-reminders')->hourly()->withoutOverlapping();

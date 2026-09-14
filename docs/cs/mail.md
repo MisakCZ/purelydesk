@@ -115,6 +115,17 @@ Laravel scheduler spouští každou minutu `helpdesk:send-pending-notification-b
 
 Hodnota `HELPDESK_MAIL_BATCH_NOTIFICATIONS=false` zachová okamžité odesílání každé jednotlivé události. Globální `HELPDESK_MAIL_NOTIFICATIONS=false` nadále vypíná všechny standardní ticketové e-mailové notifikace.
 
+## Jednorázová připomenutí čekacích stavů
+
+```env
+HELPDESK_WAITING_STATUS_REMINDERS=true
+HELPDESK_WAITING_STATUS_REMINDER_DAYS=5
+```
+
+Při `HELPDESK_WAITING_STATUS_REMINDERS=true` odešle scheduler po uplynutí `HELPDESK_WAITING_STATUS_REMINDER_DAYS` kalendářních dní jedno připomenutí, pokud ticket stále zůstává v příslušném čekacím stavu. U stavu `waiting_user` je příjemcem pouze zadavatel. U stavu `waiting_third_party` je příjemcem pouze aktuální přiřazený uživatel s rolí solver. Příjemce musí být aktivní, mít e-mail a stále smět ticket zobrazit.
+
+Připomenutí se v jednom čekacím cyklu odešle pouze jednou. Opuštění čekacího stavu čekající připomenutí zruší; pozdější návrat do stejného nebo druhého čekacího stavu založí novou lhůtu. Command `helpdesk:send-waiting-status-reminders` spouští Laravel scheduler každou hodinu. Při nasazení migrace dostanou již čekající tickety bezpečně novou plnou nakonfigurovanou lhůtu od okamžiku migrace, aby nevznikla okamžitá vlna starých připomenutí.
+
 ## Experimentální příchozí odpovědi z lokálního Maildiru
 
 Příchozí odpovědi se zpracovávají z lokálního Postfix Maildiru. Aplikace nepoužívá IMAP. Tato funkcionalita je experimentální a aktuálně převádí pouze validní odpovědi na notifikace existujících ticketů na veřejné komentáře u existujících ticketů.

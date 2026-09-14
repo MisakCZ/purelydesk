@@ -20,6 +20,8 @@ return [
             'expected_resolution_changed' => 'Změna předpokládaného vyřešení',
             'expected_resolution_due_soon' => 'Blíží se termín vyřešení',
             'expected_resolution_overdue' => 'Termín vyřešení byl překročen',
+            'waiting_user_reminder' => 'Připomenutí čekající reakce',
+            'waiting_third_party_reminder' => 'Připomenutí čekání na třetí stranu',
         ],
         'subject_events' => [
             'created' => ':name založil ticket.',
@@ -33,6 +35,8 @@ return [
             'expected_resolution_changed' => ':name změnil očekávaný termín vyřešení.',
             'expected_resolution_due_soon' => ':name upozorňuje na blížící se termín.',
             'expected_resolution_overdue' => ':name upozorňuje na překročený termín.',
+            'waiting_user_reminder' => ':name připomíná, že ticket čeká na vaši reakci.',
+            'waiting_third_party_reminder' => ':name připomíná čekání na třetí stranu.',
         ],
         'lines' => [
             'originator' => 'Od: :name',
@@ -59,6 +63,8 @@ return [
             'expected_resolution_changed' => 'Předpokládané vyřešení bylo změněno z :old_expected_resolution_at na :expected_resolution_at.',
             'expected_resolution_due_soon' => 'Očekávaný termín vyřešení je :expected_resolution_at. Pokud termín nelze splnit, můžeš v detailu ticketu upravit očekávaný termín vyřešení. Zadavatel bude o změně termínu informován e-mailem. Přidej prosím k ticketu srozumitelný důvod posunu, ideálně jako veřejný komentář, pokud má být důvod viditelný pro zadavatele.',
             'expected_resolution_overdue' => 'Očekávaný termín vyřešení :expected_resolution_at byl překročen. Pokud termín nelze splnit, můžeš v detailu ticketu upravit očekávaný termín vyřešení. Zadavatel bude o změně termínu informován e-mailem. Přidej prosím k ticketu srozumitelný důvod posunu, ideálně jako veřejný komentář, pokud má být důvod viditelný pro zadavatele.',
+            'waiting_user_reminder' => 'Ticket je již :days dní ve stavu „Čeká se na uživatele“. Doplňte prosím svou reakci v detailu ticketu.',
+            'waiting_third_party_reminder' => 'Ticket je již :days dní ve stavu „Čeká se na třetí stranu“. Zkontrolujte prosím aktuální stav řešení a případně ticket aktualizujte.',
         ],
     ],
     'ticket_batch' => [
@@ -90,6 +96,11 @@ return [
     'expected_resolution_deadlines' => [
         'console' => [
             'finished' => 'Upozornění na termíny vyřešení zpracována: :due_soon blížících se termínů, :overdue překročených termínů.',
+        ],
+    ],
+    'waiting_status_reminders' => [
+        'console' => [
+            'finished' => 'Připomenutí čekacích stavů zpracována: :waiting_user zadavatelům, :waiting_third_party řešitelům, :skipped přeskočeno.',
         ],
     ],
     'inbound' => [

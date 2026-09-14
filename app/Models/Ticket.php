@@ -36,6 +36,8 @@ class Ticket extends Model
         'expected_resolution_source',
         'expected_resolution_due_soon_notified_at',
         'expected_resolution_overdue_notified_at',
+        'waiting_reminder_due_at',
+        'waiting_reminder_sent_at',
         'last_activity_at',
         'resolved_at',
         'auto_close_at',
@@ -53,6 +55,8 @@ class Ticket extends Model
             'expected_resolution_at' => 'datetime',
             'expected_resolution_due_soon_notified_at' => 'datetime',
             'expected_resolution_overdue_notified_at' => 'datetime',
+            'waiting_reminder_due_at' => 'datetime',
+            'waiting_reminder_sent_at' => 'datetime',
             'last_activity_at' => 'datetime',
             'resolved_at' => 'datetime',
             'auto_close_at' => 'datetime',
@@ -107,6 +111,18 @@ class Ticket extends Model
         }
 
         return $supportsArchiving;
+    }
+
+    public static function supportsWaitingStatusReminders(): bool
+    {
+        static $supportsWaitingStatusReminders;
+
+        if ($supportsWaitingStatusReminders === null) {
+            $supportsWaitingStatusReminders = Schema::hasColumn('tickets', 'waiting_reminder_due_at')
+                && Schema::hasColumn('tickets', 'waiting_reminder_sent_at');
+        }
+
+        return $supportsWaitingStatusReminders;
     }
 
     public static function visibilityOptions(): array

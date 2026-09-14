@@ -65,6 +65,12 @@ class TicketNotificationRecipients
             'expected_resolution_due_soon', 'expected_resolution_overdue' => [
                 $ticket->assignee,
             ],
+            'waiting_user_reminder' => [
+                $ticket->requester,
+            ],
+            'waiting_third_party_reminder' => [
+                $ticket->assignee,
+            ],
             default => [
                 $ticket->requester,
                 $ticket->assignee,
