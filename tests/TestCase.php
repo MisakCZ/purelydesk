@@ -36,6 +36,12 @@ abstract class TestCase extends BaseTestCase
             $failures[] = sprintf('The SQLite database must be exactly :memory:; loaded value is %s.', $database ?: '(empty)');
         }
 
+        $databaseUrl = $config->get("database.connections.{$connection}.url");
+
+        if ($databaseUrl !== null && $databaseUrl !== '') {
+            $failures[] = 'The SQLite connection URL must be empty for tests.';
+        }
+
         if ($failures !== []) {
             throw new RuntimeException(testDatabaseSafetyMessage($failures));
         }
