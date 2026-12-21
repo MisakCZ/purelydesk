@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - main
+      - 'maintenance/sec-*'
 
 permissions:
   contents: read
@@ -15,15 +16,38 @@ jobs:
   tests:
     name: Tests and build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APP_ENV: testing
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ':memory:'
+      MAIL_MAILER: array
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check committed whitespace
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$HEAD" =~ ^[0-9a-f]{40}$ && "$BASE" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$EVENT" == pull_request ]]; then
+            git diff --check "$BASE...$HEAD" --
+          elif [[ "$BASE" == 0000000000000000000000000000000000000000 ]]; then
+            git diff-tree --root --check -r "$HEAD" --
+          else
+            git diff --check "$BASE" "$HEAD" --
+          fi
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.4'
           extensions: mbstring, xml, ctype, fileinfo, openssl, pdo_sqlite, sqlite3, ldap
@@ -33,15 +57,23 @@ jobs:
         run: composer validate --strict
 
       - name: Audit locked PHP dependencies
-        run: composer audit --locked --format=summary --no-interaction
+        run: |
+          if ! composer audit --locked --format=summary --no-interaction >"$RUNNER_TEMP/purelydesk-composer-audit.log" 2>&1; then
+            echo "::error::Composer audit did not pass. Re-run the locked audit privately."
+            exit 1
+          fi
 
       - name: Install PHP dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Prepare Laravel environment
         run: |
-          cp .env.example .env
-          php artisan key:generate
+          test ! -f bootstrap/cache/config.php
+          test ! -e .env
+          : > .env
+          key="$(php artisan key:generate --show --no-interaction)"
+          [[ "$key" == base64:* ]]
+          printf 'APP_KEY=%s\n' "$key" > .env
 
       - name: Check test database isolation
         run: composer test-safety
@@ -50,18 +82,28 @@ jobs:
         run: composer test
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22'
+          node-version: '22.24.0'
 
       - name: Audit locked frontend dependencies
-        run: npm audit
+        run: |
+          if ! npm audit --json >"$RUNNER_TEMP/purelydesk-npm-audit.json" 2>&1; then
+            echo "::error::npm audit did not pass. Re-run the locked audit privately."
+            exit 1
+          fi
 
       - name: Install frontend dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Build frontend assets
-        run: npm run build
-
-      - name: Check whitespace
-        run: git diff --check
+      - name: Verify reproducible frontend output
+        run: |
+          set -euo pipefail
+          test ! -e public/build
+          npm run build
+          test -s public/build/manifest.json
+          output="$(mktemp -d)"
+          trap 'rm -rf -- "$output"' EXIT
+          mv public/build "$output/first-build"
+          npm run build
+          diff -qr "$output/first-build" public/build
