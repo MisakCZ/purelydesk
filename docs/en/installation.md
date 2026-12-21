@@ -4,7 +4,8 @@ This guide describes a clean development or test installation after cloning the 
 
 ## Requirements
 
-- PHP 8.4 or newer, matching `composer.json`.
+- PHP 8.4.1 or newer in PHP 8.x, matching `composer.json`.
+- Node.js (asset builds): 20.19+ on 20.x or 22.13+ on 22.x (current Node 22 LTS recommended).
 - Composer.
 - MariaDB or MySQL.
 - A web server for browser testing, for example Nginx or Apache.
