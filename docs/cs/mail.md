@@ -339,15 +339,11 @@ Odchozí ticket notifikace obsahují tokenizovanou adresu `Reply-To` pouze tehdy
 helpdesk-replies+<token>@helpdesk.example.org
 ```
 
-Token je náhodný a je navázaný na konkrétní ticket a konkrétního příjemce. Při příjmu odpovědi je token hlavní způsob identifikace ticketu i očekávaného odesílatele. Subject zároveň obsahuje stabilní značku ticketu, například:
+Token je přenosný přístupový údaj pro jeden ticket a jednoho příjemce s platností 30 dní. Nová notifikace prošlý token obnoví; u staršího vlákna pak použijte odkaz na web nebo novou notifikaci. Odpovědi s tokenem nepřeposílejte. Shoda adresy v `From` určuje očekávaný aktivní účet, ale **není** nezávislým důkazem pravosti odesílatele. Zápis do Maildir vyhraďte důvěryhodné doručovací službě a ověřování odesílatele vynucujte na poštovní bráně. Příchozí e-mailové odpovědi ponechte vypnuté do ověření této hranice mimo produkci.
 
-```text
-[Helpdesk #2026-001]
-```
+Odpověď vyžaduje jediný token v nastavené plus adrese. Nestačí předmět ani token vložený do předmětu či těla. Pokud předmět obsahuje rozpoznanou značku ticketu, musí souhlasit s tokenem. Platí aktuální oprávnění k veřejnému komentáři u veřejných, interních i soukromých ticketů. Přijatý e-mail přidá pouze veřejný komentář; nezakládá ani nemění ticket a nevytváří interní poznámku. Pokud plus adresování není dostupné nebo je vypnuté, komentujte přes odkaz na web.
 
-Značka v subjectu slouží jen jako fallback pro dohledání kandidátního ticketu. Sama o sobě nestačí k autorizaci komentáře. Odesílatel musí existovat v lokální tabulce `users`, odpovídat adrese z hlavičky `From` a projít aktuální policy kontrolou ticketu.
-
-Pokud je `HELPDESK_INBOUND_USE_PLUS_ADDRESSING=false`, odchozí notifikace používají základní reply adresu bez tokenu v adrese. V tomto režimu může subject fallback fungovat jen pro odpovědi zadavatele nebo řešitele a stále se ověřují oprávnění.
+Příjem deduplikuje schválené odpovědi podle ticketu, účtu a Message-ID (nebo podle přesného obsahu zprávy, pokud použitelné ID chybí). Komentář, aktivita a přijetí se potvrzují společně; oznámení následují až poté. Selhání oznámení nevytvoří druhý komentář. Nejde o frontu zaručující doručení oznámení.
 
 Pokud je `HELPDESK_INBOUND_MAIL_ENABLED=false`, odchozí ticket notifikace neobsahují reply marker a nepoužívají tokenizovaný `Reply-To`. Uživatelé mají komentáře doplňovat přes webový detail ticketu. Inbound odpovědi zapněte až po otestování Maildir doručování a mail routingu od začátku do konce.
 

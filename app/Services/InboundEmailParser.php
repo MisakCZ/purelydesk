@@ -17,7 +17,7 @@ class InboundEmailParser
         return new InboundParsedEmail(
             headers: $headers,
             messageId: $this->cleanMessageId($this->firstHeader($headers, 'Message-ID')),
-            fromEmail: $this->extractFirstEmail((string) $this->firstHeader($headers, 'From')),
+            fromEmail: $this->extractSingleSender($headers['from'] ?? []),
             recipientAddresses: $this->recipientAddresses($headers),
             subject: $this->decodeHeader((string) $this->firstHeader($headers, 'Subject')),
             body: $textBody !== ''
@@ -58,6 +58,7 @@ class InboundEmailParser
             if (($line[0] === ' ' || $line[0] === "\t") && $currentName !== null) {
                 $lastIndex = array_key_last($headers[$currentName]);
                 $headers[$currentName][$lastIndex] .= ' '.trim($line);
+
                 continue;
             }
 
@@ -200,9 +201,16 @@ class InboundEmailParser
         return $matches[0] ?? [];
     }
 
-    private function extractFirstEmail(string $value): ?string
+    /** @param list<string> $values */
+    private function extractSingleSender(array $values): ?string
     {
-        return strtolower($this->extractEmails($value)[0] ?? '') ?: null;
+        if (count($values) !== 1) {
+            return null;
+        }
+
+        $addresses = $this->extractEmails($values[0]);
+
+        return count($addresses) === 1 ? strtolower($addresses[0]) : null;
     }
 
     /**
@@ -217,7 +225,7 @@ class InboundEmailParser
     {
         $value = trim((string) $value);
 
-        return $value !== '' ? $value : null;
+        return strlen($value) <= 254 && preg_match('/^<[^<>[:space:][:cntrl:]]+>$/D', $value) ? $value : null;
     }
 
     private function decodeHeader(string $value): string
