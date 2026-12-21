@@ -126,13 +126,18 @@ Toto lze přizpůsobit i pro jiné objektové třídy skupin, pokud LDAP server 
 
 ## Šifrování
 
-Podporované hodnoty:
+Je-li přihlašování přes LDAP zapnuté, TLS je povinné ve všech prostředích.
+Proměnná `LDAP_ENCRYPTION` podporuje pouze tyto hodnoty:
 
-- `none`
-- `starttls`
-- `ldaps`
+- `starttls`: připojení přes LDAP, které před ověřením účtu (bind) přejde na TLS.
+- `ldaps`: připojení je šifrované pomocí TLS od začátku.
 
-V produkci používejte StartTLS nebo LDAPS. Operační systém musí důvěřovat certifikační autoritě, která vydala certifikát LDAP serveru. Pokud CA není důvěryhodná, LDAP TLS spojení může selhat i při jinak správném nastavení.
+Před aktualizací nahraďte `LDAP_ENCRYPTION=none` jedním z těchto režimů
+a nastavte odpovídající adresu serveru. Z prostředí, kde běží PHP, ověřte,
+že klient LDAP důvěřuje certifikační autoritě (CA), která vydala certifikát
+serveru, a že název serveru odpovídá certifikátu. Před nasazením ověřte
+spojení v neprodukčním prostředí. Pokud se TLS spojení nepodaří navázat,
+přihlášení selže. Na nešifrované spojení se nepřechází.
 
 ## Bezpečnostní poznámky
 
