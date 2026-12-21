@@ -86,3 +86,9 @@ Keep the allow-list conservative and add only file types your organization needs
 ## Backups
 
 Back up the non-public storage path that contains attachments. A database backup without attachment storage is incomplete because ticket records would reference files that no longer exist.
+
+### Storage and access checks
+
+New files use opaque names with no client-supplied path or suffix. The original safe display name is retained for downloads. The app requires ticket access and also checks the associated comment and the attachment's own visibility. Internal-note attachments are available only to users allowed to read that note. Browser previews are limited to JPEG, PNG, GIF and WebP; other permitted formats are delivered as downloads.
+
+Use the default private local disk or a separately configured private backend without a public URL. For a non-local backend, declare private visibility explicitly and verify that bucket/server policy denies anonymous access. Never expose the attachment root through a web link or alias. Existing files are not moved automatically; check the current paths and access before rollout. Configured per-file and file-count limits also apply to comment uploads. Rejected validation does not write files; if a batch write fails, the app rolls back its metadata and attempts to remove the files already written.

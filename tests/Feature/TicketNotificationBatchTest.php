@@ -17,6 +17,7 @@ use App\Services\TicketNotificationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Notifications\Dispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Mockery;
 use RuntimeException;
@@ -539,15 +540,17 @@ class TicketNotificationBatchTest extends TestCase
         $this->notifications()->notify($ticket, 'ticket_updated', $solver);
         $batchId = (int) TicketNotificationBatch::query()->value('id');
 
+        Log::shouldReceive('warning')->once()
+            ->with('Ticket notification batch delivery failed.', ['exception' => RuntimeException::class]);
         $dispatcher = Mockery::mock(Dispatcher::class);
-        $dispatcher->shouldReceive('send')->once()->andThrow(new RuntimeException('Temporary SMTP failure'));
+        $dispatcher->shouldReceive('send')->once()->andThrow(new RuntimeException('Synthetic confidential mail details'));
         $this->app->instance(Dispatcher::class, $dispatcher);
 
         $this->assertSame('failed', app(TicketNotificationBatchSender::class)->send($batchId));
         $batch = TicketNotificationBatch::query()->findOrFail($batchId);
         $this->assertSame(TicketNotificationBatch::STATUS_FAILED, $batch->status);
         $this->assertTrue((bool) $batch->active_marker);
-        $this->assertStringContainsString('Temporary SMTP failure', (string) $batch->last_error);
+        $this->assertSame('mail_delivery_failed', $batch->last_error);
     }
 
     public function test_disabled_batching_preserves_immediate_behavior(): void

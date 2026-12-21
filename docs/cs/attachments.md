@@ -86,3 +86,9 @@ Allow-list držte konzervativní a přidávejte jen typy souborů, které vaše 
 ## Zálohy
 
 Zálohujte neveřejnou storage cestu obsahující přílohy. Záloha databáze bez storage příloh je neúplná, protože záznamy ticketů by odkazovaly na soubory, které už neexistují.
+
+### Kontrola úložiště a přístupu
+
+Nové soubory mají náhodné názvy bez cesty či koncovky převzaté od klienta. Při stažení se zachová bezpečný zobrazovaný název. Kromě přístupu k ticketu se kontroluje i připojený komentář a viditelnost přílohy. Příloha interní poznámky je dostupná jen uživatelům, kteří smějí číst danou poznámku. Náhled v prohlížeči je povolen jen pro JPEG, PNG, GIF a WebP; ostatní povolené formáty se stahují.
+
+Používejte výchozí neveřejný lokální disk nebo samostatně nastavené úložiště bez veřejné URL. U vzdáleného úložiště výslovně nastavte neveřejnou viditelnost a ověřte, že pravidla serveru či bucketu zakazují anonymní přístup. Kořen příloh nezpřístupňujte odkazem ani aliasem webového serveru. Stávající soubory se automaticky nepřesouvají; před nasazením ověřte cesty a přístup. Nastavené omezení velikosti a počtu souborů platí i u komentářů. Odmítnutá validace nic nezapisuje; při chybě zápisu dávky aplikace vrátí zápis metadat a pokusí se odstranit již zapsané soubory.

@@ -15,6 +15,11 @@ class TicketAttachmentController extends Controller
 {
     use ResolvesHelpdeskUser;
 
+    private const SAFE_HEADERS = [
+        'Cache-Control' => 'private, no-store',
+        'X-Content-Type-Options' => 'nosniff',
+    ];
+
     public function preview(TicketAttachment $attachment): Response|StreamedResponse
     {
         $this->authorizeAttachmentView($attachment);
@@ -24,8 +29,8 @@ class TicketAttachmentController extends Controller
 
         return Storage::disk($attachment->disk)->response(
             $attachment->path,
-            $attachment->original_name,
-            ['Content-Type' => $attachment->mime_type ?: 'application/octet-stream'],
+            TicketAttachmentService::safeFilename($attachment->original_name),
+            ['Content-Type' => $attachment->mime_type, ...self::SAFE_HEADERS],
         );
     }
 
@@ -36,15 +41,15 @@ class TicketAttachmentController extends Controller
 
         return Storage::disk($attachment->disk)->download(
             $attachment->path,
-            $attachment->original_name,
-            ['Content-Type' => $attachment->mime_type ?: 'application/octet-stream'],
+            TicketAttachmentService::safeFilename($attachment->original_name),
+            ['Content-Type' => 'application/octet-stream', ...self::SAFE_HEADERS],
         );
     }
 
     public function destroy(TicketAttachment $attachment): RedirectResponse
     {
+        $this->authorizeAttachmentView($attachment);
         $ticket = $attachment->ticket;
-        abort_unless($ticket !== null, 404);
         $actor = $this->currentHelpdeskUser();
 
         abort_unless(
@@ -65,8 +70,9 @@ class TicketAttachmentController extends Controller
         abort_unless($ticket !== null, 404);
 
         abort_unless(
-            app(TicketPolicy::class)->view($this->currentHelpdeskUser(), $ticket),
+            app(TicketPolicy::class)->viewAttachment($this->currentHelpdeskUser(), $attachment),
             403,
         );
+        abort_unless(app(TicketAttachmentService::class)->canAccessStorage($attachment), 404);
     }
 }
