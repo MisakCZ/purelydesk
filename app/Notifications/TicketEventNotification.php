@@ -8,6 +8,7 @@ use App\Services\TicketReplyTokenService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Carbon;
 
 class TicketEventNotification extends Notification
 {
@@ -99,7 +100,8 @@ class TicketEventNotification extends Notification
 
     private function inboundMailEnabled(): bool
     {
-        return (bool) config('helpdesk.inbound.mail_enabled');
+        return (bool) config('helpdesk.inbound.mail_enabled')
+            && (bool) config('helpdesk.inbound.use_plus_addressing');
     }
 
     private function originatorName(string $locale): string
@@ -180,7 +182,7 @@ class TicketEventNotification extends Notification
             return __('tickets.common.not_available', [], $locale);
         }
 
-        return \Illuminate\Support\Carbon::parse($value)
+        return Carbon::parse($value)
             ->locale($locale)
             ->translatedFormat(__('tickets.formats.datetime', [], $locale));
     }

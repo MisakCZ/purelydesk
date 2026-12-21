@@ -139,6 +139,7 @@ class TicketNotificationBatchNotification extends Notification
 
     private function inboundMailEnabled(): bool
     {
-        return (bool) config('helpdesk.inbound.mail_enabled');
+        return (bool) config('helpdesk.inbound.mail_enabled')
+            && (bool) config('helpdesk.inbound.use_plus_addressing');
     }
 }

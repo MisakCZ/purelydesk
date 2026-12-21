@@ -8,7 +8,6 @@ use App\Models\Ticket;
 use App\Models\TicketCategory;
 use App\Models\TicketComment;
 use App\Models\TicketPriority;
-use App\Models\TicketReplyToken;
 use App\Models\TicketStatus;
 use App\Models\User;
 use App\Services\InboundAttachmentRejectedNotifier;
@@ -68,7 +67,7 @@ class InboundMaildirPollingTest extends TestCase
         config()->set('helpdesk.inbound.import_attachments', false);
         config()->set('helpdesk.inbound.notify_rejected_attachments', true);
 
-        $this->fakeNotifier = new MaildirFakeInboundAttachmentRejectedNotifier();
+        $this->fakeNotifier = new MaildirFakeInboundAttachmentRejectedNotifier;
         $this->app->instance(InboundAttachmentRejectedNotifier::class, $this->fakeNotifier);
 
         $this->userRole = $this->createRole('User', Role::SLUG_USER);
@@ -143,7 +142,7 @@ class InboundMaildirPollingTest extends TestCase
         $this->assertNotNull($comment);
         $this->assertSame('public', $comment->visibility);
         $this->assertNull($comment->parent_id);
-        $this->assertSame("Please add this information.", $comment->body);
+        $this->assertSame('Please add this information.', $comment->body);
         $this->assertFileExists($this->processedDir.'/valid-token.eml');
     }
 
@@ -165,7 +164,7 @@ class InboundMaildirPollingTest extends TestCase
 
         $this->assertSame(0, TicketComment::query()->count());
         $this->assertFileExists($this->failedDir.'/unknown-sender.eml');
-        $this->assertSame('unknown_sender', IncomingEmail::query()->where('message_id', '<unknown-sender@example.org>')->value('failure_reason'));
+        $this->assertSame('unknown_sender', IncomingEmail::query()->sole()->failure_reason);
     }
 
     public function test_private_ticket_reply_from_unauthorized_sender_does_not_create_comment(): void
@@ -250,7 +249,7 @@ class InboundMaildirPollingTest extends TestCase
 
         $this->assertSame(0, TicketComment::query()->count());
         $this->assertFileExists($this->failedDir.'/auto-reply.eml');
-        $this->assertSame('auto_reply', IncomingEmail::query()->where('message_id', '<auto-reply@example.org>')->value('failure_reason'));
+        $this->assertSame('auto_reply', IncomingEmail::query()->sole()->failure_reason);
     }
 
     public function test_parser_uses_text_above_reply_marker(): void
@@ -294,6 +293,67 @@ class InboundMaildirPollingTest extends TestCase
         $this->assertCount(1, $this->fakeNotifier->sent);
     }
 
+    public function test_only_currently_authorized_active_users_can_reply_with_their_own_token(): void
+    {
+        $requester = $this->createUser('author@example.org', [$this->userRole]);
+        $other = $this->createUser('other@example.org', [$this->userRole]);
+        foreach ([Ticket::VISIBILITY_PUBLIC, Ticket::VISIBILITY_INTERNAL, Ticket::VISIBILITY_PRIVATE] as $visibility) {
+            $ticket = $this->createTicket($requester, ['visibility' => $visibility]);
+            $ownerToken = $this->replyToken($ticket, $requester);
+            $otherToken = $this->replyToken($ticket, $other);
+            $subject = 'Re: [Helpdesk #'.$ticket->ticket_number.'] Example';
+            $address = fn ($token) => 'helpdesk-replies+'.$token.'@example.org';
+
+            $this->putMail($visibility.'-owner.eml', $this->rawEmail($requester->email, $address($ownerToken), subject: $subject));
+            $this->putMail($visibility.'-other.eml', $this->rawEmail($other->email, $address($otherToken), subject: $subject));
+            $this->artisan('helpdesk:fetch-inbound-mail')->assertExitCode(0);
+
+            $comments = TicketComment::query()->where('ticket_id', $ticket->id);
+            $this->assertSame($visibility === Ticket::VISIBILITY_PUBLIC ? 2 : 1, $comments->count());
+            $this->assertSame(1, (clone $comments)->where('user_id', $requester->id)->where('visibility', 'public')->count());
+        }
+
+        $requester->forceFill(['is_active' => false])->save();
+        $this->putMail('inactive.eml', $this->rawEmail($requester->email, $address($ownerToken), '<inactive@example.org>', $subject));
+        $this->artisan('helpdesk:fetch-inbound-mail')->assertExitCode(0);
+
+        $this->assertSame(4, TicketComment::query()->count());
+        $this->assertFileExists($this->failedDir.'/inactive.eml');
+    }
+
+    public function test_replies_for_one_ticket_are_atomic_and_do_not_change_workflow(): void
+    {
+        $owner = $this->createUser('owner@example.org', [$this->userRole]);
+        $ticket = $this->createTicket($owner);
+        $initial = $ticket->fresh()->getRawOriginal();
+        $token = $this->replyToken($ticket, $owner);
+        $recipient = 'helpdesk-replies+'.$token.'@example.org';
+
+        $this->putMail('01.eml', $this->rawEmail($owner->email, $recipient, '<same@example.org>', body: 'First body.'));
+        $this->putMail('02.eml', $this->rawEmail($owner->email, $recipient, '<same@example.org>', body: 'Different body.'));
+        $this->artisan('helpdesk:fetch-inbound-mail')->assertExitCode(0);
+
+        $this->assertSame('First body.', TicketComment::query()->sole()->body);
+        $this->assertSame('processed', IncomingEmail::query()->sole()->status);
+        $this->assertSame($initial, $ticket->fresh()->getRawOriginal());
+        $this->assertSame(1, Ticket::query()->count());
+    }
+
+    public function test_expired_reply_token_is_rotated_on_next_notification(): void
+    {
+        $owner = $this->createUser('owner@example.org', [$this->userRole]);
+        $ticket = $this->createTicket($owner);
+        $service = app(TicketReplyTokenService::class);
+        $old = $service->tokenFor($ticket, $owner);
+        $old->forceFill(['created_at' => now()->subDays(31)])->save();
+
+        $this->assertNull($service->findToken($old->token));
+        $new = $service->tokenFor($ticket, $owner);
+        $this->assertNotSame($old->token, $new->token);
+        $this->assertSame($old->id, $new->id);
+        $this->assertSame($new->id, $service->findToken($new->token)?->id);
+    }
+
     public function test_scheduler_contains_inbound_mail_command(): void
     {
         Artisan::call('schedule:list');
@@ -318,6 +378,7 @@ class InboundMaildirPollingTest extends TestCase
         $user = User::factory()->create([
             'email' => $email,
             'name' => Str::before($email, '@'),
+            'is_active' => true,
         ]);
         $user->roles()->attach(collect($roles)->pluck('id')->all());
 

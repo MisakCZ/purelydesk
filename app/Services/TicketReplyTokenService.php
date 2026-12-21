@@ -11,15 +11,26 @@ class TicketReplyTokenService
 {
     public function tokenFor(Ticket $ticket, User $user): TicketReplyToken
     {
-        return TicketReplyToken::query()->firstOrCreate(
-            [
-                'ticket_id' => $ticket->id,
-                'user_id' => $user->id,
-            ],
-            [
-                'token' => $this->generateToken(),
-            ],
+        $credential = TicketReplyToken::query()->firstOrCreate(
+            ['ticket_id' => $ticket->id, 'user_id' => $user->id],
+            ['token' => $this->generateToken()],
         );
+
+        if (! $this->isCurrent($credential)) {
+            TicketReplyToken::query()
+                ->whereKey($credential->id)
+                ->where('token', $credential->token)
+                ->update(['token' => $this->generateToken(), 'created_at' => now(), 'last_used_at' => null]);
+
+            return $credential->refresh();
+        }
+
+        return $credential;
+    }
+
+    public function isCurrent(TicketReplyToken $credential): bool
+    {
+        return $credential->created_at !== null && $credential->created_at->gt(now()->subDays(30));
     }
 
     public function replyAddressFor(Ticket $ticket, User $user): string
@@ -43,14 +54,15 @@ class TicketReplyTokenService
 
     public function findToken(string $token): ?TicketReplyToken
     {
-        if ($token === '') {
+        if (! preg_match('/^[a-z0-9]{48}$/D', $token)) {
             return null;
         }
 
-        return TicketReplyToken::query()
-            ->with(['ticket', 'user'])
-            ->where('token', $token)
-            ->first();
+        $credential = TicketReplyToken::query()->where('token', $token)->first();
+
+        return $credential !== null
+            && hash_equals($credential->token, $token)
+            && $this->isCurrent($credential) ? $credential : null;
     }
 
     private function generateToken(): string

@@ -7,6 +7,7 @@ use App\Models\Ticket;
 use App\Models\TicketReplyToken;
 use App\Models\User;
 use App\Policies\TicketPolicy;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -86,9 +87,8 @@ class InboundMaildirProcessor
             Log::error('Inbound mail processing failed.', [
                 'path' => $filePath,
                 'exception' => $exception::class,
-                'message' => $exception->getMessage(),
             ]);
-            $this->recordFailure($raw, $exception->getMessage());
+            $this->recordFailure($raw, 'processing_error');
             $status = 'failed';
         }
 
@@ -105,159 +105,126 @@ class InboundMaildirProcessor
     {
         $rawHash = hash('sha256', $raw);
         $parsed = $this->parser->parse($raw);
-        $messageKey = $parsed->messageId ?: 'hash:'.$rawHash;
-
-        $duplicate = IncomingEmail::query()
-            ->where('message_id', $messageKey)
-            ->orWhere('raw_hash', $rawHash)
-            ->first();
-
-        if ($duplicate !== null) {
-            return $duplicate->status === 'processed' ? 'processed' : 'ignored';
-        }
+        $ignoredKey = 'ignored:'.$rawHash;
+        $tokenValue = $this->extractToken($parsed);
 
         if ($this->isAutoReply($parsed)) {
-            $this->recordIgnored($messageKey, $rawHash, $parsed, 'auto_reply');
+            $this->recordIgnored($ignoredKey, 'auto_reply');
 
             return 'ignored';
         }
 
-        $sender = $this->findSender($parsed->fromEmail);
-
-        if (! $sender instanceof User) {
-            $this->recordIgnored($messageKey, $rawHash, $parsed, 'unknown_sender');
+        $deny = function (string $reason) use ($ignoredKey): string {
+            $this->recordIgnored($ignoredKey, $reason);
 
             return 'ignored';
+        };
+
+        if ($parsed->fromEmail === null) {
+            return $deny('unknown_sender');
         }
 
-        $resolution = $this->resolveTicket($parsed, $sender);
-
-        if ($resolution === null) {
-            $this->recordIgnored($messageKey, $rawHash, $parsed, 'ticket_not_resolved', $sender);
-
-            return 'ignored';
+        // Only the account attached to the credential can be used as author.
+        $token = $tokenValue === null ? null : $this->replyTokenService->findToken($tokenValue);
+        if (! $token instanceof TicketReplyToken) {
+            return $deny('token_required');
         }
 
-        [$ticket, $replyToken] = $resolution;
-
-        if (! $this->ticketPolicy->view($sender, $ticket) || ! $this->ticketPolicy->commentPublic($sender, $ticket)) {
-            $this->recordIgnored($messageKey, $rawHash, $parsed, 'permission_denied', $sender, $ticket);
-
-            return 'ignored';
-        }
-
-        $body = $this->cleanReplyBody($parsed->body);
-
-        if ($body === '') {
-            $this->recordIgnored($messageKey, $rawHash, $parsed, 'empty_body', $sender, $ticket);
-
-            return 'ignored';
-        }
-
-        $comment = $this->replyService->processReply(
-            ticket: $ticket,
-            sender: $sender,
-            senderEmail: (string) $parsed->fromEmail,
-            messageId: $messageKey,
-            cleanBody: $body,
-            attachments: $parsed->attachments,
-        );
-
-        IncomingEmail::query()
-            ->where('message_id', $messageKey)
-            ->update([
-                'raw_hash' => $rawHash,
-                'status' => 'processed',
-                'processed_at' => now(),
-                'failure_reason' => null,
-            ]);
-
-        if ($replyToken instanceof TicketReplyToken) {
-            $replyToken->forceFill(['last_used_at' => now()])->save();
-        }
-
-        return $comment->exists ? 'processed' : 'failed';
-    }
-
-    private function resolveTicket(InboundParsedEmail $email, User $sender): ?array
-    {
-        $tokenValue = $this->extractToken($email);
-        $replyToken = $tokenValue !== null ? $this->replyTokenService->findToken($tokenValue) : null;
-
-        if ($replyToken instanceof TicketReplyToken) {
-            if ((int) $replyToken->user_id !== (int) $sender->id) {
-                return null;
+        return DB::transaction(function () use ($parsed, $rawHash, $deny, $tokenValue, $token): string {
+            $sender = User::query()->lockForUpdate()->find($token->user_id);
+            if (! $sender instanceof User || $sender->is_active !== true
+                || Str::lower((string) $sender->email) !== $parsed->fromEmail) {
+                return $deny('unknown_sender');
             }
 
-            return [$replyToken->ticket, $replyToken];
-        }
+            $ticket = Ticket::query()->lockForUpdate()->find($token->ticket_id);
+            if (! $ticket instanceof Ticket) {
+                return $deny('ticket_not_resolved');
+            }
 
-        $ticketNumber = $this->extractTicketNumber($email->subject);
+            // Recheck the token inside the transaction, including rotation or revocation.
+            $current = TicketReplyToken::query()->lockForUpdate()->find($token->id);
+            if (! $current instanceof TicketReplyToken || ! hash_equals($current->token, $tokenValue)
+                || ! $this->replyTokenService->isCurrent($current)) {
+                return $deny('token_required');
+            }
 
-        if ($ticketNumber === null) {
-            return null;
-        }
+            $subjectTicket = $this->extractTicketNumber($parsed->subject);
+            if ($subjectTicket !== null && strcasecmp($subjectTicket, $ticket->ticket_number) !== 0) {
+                return $deny('ticket_mismatch');
+            }
 
-        $ticket = Ticket::query()->where('ticket_number', $ticketNumber)->first();
+            if (! $this->ticketPolicy->commentPublic($sender, $ticket)) {
+                return $deny('permission_denied');
+            }
 
-        if (! $ticket instanceof Ticket) {
-            return null;
-        }
+            $body = $this->cleanReplyBody(str_ireplace($tokenValue, '[redacted]', $parsed->body));
+            if ($body === '') {
+                return $deny('empty_body');
+            }
 
-        if ((int) $ticket->requester_id !== (int) $sender->id && (int) $ticket->assignee_id !== (int) $sender->id) {
-            return null;
-        }
+            // Preserve deduplication for previously accepted mail without trusting
+            // rejected rows or allowing one account to reserve another account's ID.
+            $legacyKey = $parsed->messageId ?? 'hash:'.$rawHash;
+            $legacy = IncomingEmail::query()
+                ->where('ticket_id', $ticket->id)
+                ->where('sender_user_id', $sender->id)
+                ->where('status', 'processed')
+                ->where(fn ($query) => $query->where('message_id', $legacyKey)->orWhere('raw_hash', $rawHash))
+                ->lockForUpdate()
+                ->first();
 
-        return [$ticket, null];
+            if ($legacy !== null) {
+                return 'processed';
+            }
+
+            $identity = $parsed->messageId === null ? 'raw:'.$rawHash : 'id:'.$parsed->messageId;
+            $messageKey = 'reply:'.hash('sha256', $ticket->id.':'.$sender->id.':'.$identity);
+            if (IncomingEmail::query()->where('message_id', $messageKey)->lockForUpdate()->first() !== null) {
+                return 'processed';
+            }
+
+            $this->replyService->processReply(
+                ticket: $ticket,
+                sender: $sender,
+                senderEmail: $parsed->fromEmail,
+                messageId: $messageKey,
+                cleanBody: $body,
+                attachments: $parsed->attachments,
+            );
+
+            $current->forceFill(['last_used_at' => now()])->save();
+
+            return 'processed';
+        }, 3);
     }
 
     private function extractToken(InboundParsedEmail $email): ?string
     {
-        $baseAddress = (string) config('helpdesk.inbound.reply_address');
-        $localPart = Str::before($baseAddress, '@');
-        $domain = Str::after($baseAddress, '@');
+        if (! config('helpdesk.inbound.use_plus_addressing')) {
+            return null;
+        }
 
+        [$localPart, $domain] = explode('@', (string) config('helpdesk.inbound.reply_address'), 2) + ['', ''];
+        if ($localPart === '' || $domain === '') {
+            return null;
+        }
+
+        $tokens = [];
         foreach ($email->recipientAddresses as $address) {
-            if (preg_match('/^'.preg_quote($localPart, '/').'\+([a-z0-9]+)@'.preg_quote($domain, '/').'$/i', $address, $matches)) {
-                return Str::lower($matches[1]);
+            if (preg_match('/^'.preg_quote($localPart, '/').'\+([a-z0-9]{48})@'.preg_quote($domain, '/').'$/iD', $address, $matches)) {
+                $tokens[Str::lower($matches[1])] = true;
             }
         }
 
-        foreach ([$email->subject, $email->body] as $value) {
-            if (preg_match('/reply-token:\s*([a-z0-9]+)/i', $value, $matches)) {
-                return Str::lower($matches[1]);
-            }
-        }
-
-        return null;
+        return count($tokens) === 1 ? (string) array_key_first($tokens) : null;
     }
 
     private function extractTicketNumber(string $subject): ?string
     {
-        if (preg_match('/\[Helpdesk\s+#([^\]]+)\]/i', $subject, $matches)) {
-            return trim($matches[1]);
-        }
-
-        if (preg_match('/\b(20\d{2}-\d{3,})\b/', $subject, $matches)) {
-            return $matches[1];
-        }
-
-        if (preg_match('/\b(T-[A-Z0-9-]+)\b/i', $subject, $matches)) {
-            return $matches[1];
-        }
-
-        return null;
-    }
-
-    private function findSender(?string $email): ?User
-    {
-        if ($email === null || $email === '') {
-            return null;
-        }
-
-        return User::query()
-            ->whereRaw('lower(email) = ?', [Str::lower($email)])
-            ->first();
+        return preg_match('/\[Helpdesk\s+#([^\]]+)\]/i', $subject, $matches)
+            ? trim($matches[1])
+            : null;
     }
 
     private function isAutoReply(InboundParsedEmail $email): bool
@@ -304,15 +271,11 @@ class InboundMaildirProcessor
         return trim(implode("\n", $lines));
     }
 
-    private function recordIgnored(string $messageKey, string $rawHash, InboundParsedEmail $email, string $reason, ?User $sender = null, ?Ticket $ticket = null): void
+    private function recordIgnored(string $messageKey, string $reason): void
     {
         IncomingEmail::query()->firstOrCreate(
             ['message_id' => $messageKey],
             [
-                'raw_hash' => $rawHash,
-                'ticket_id' => $ticket?->id,
-                'sender_user_id' => $sender?->id,
-                'sender_email' => $email->fromEmail,
                 'status' => 'ignored',
                 'failure_reason' => $reason,
                 'failed_at' => now(),
@@ -325,9 +288,8 @@ class InboundMaildirProcessor
         $rawHash = hash('sha256', $raw);
 
         IncomingEmail::query()->firstOrCreate(
-            ['message_id' => 'hash:'.$rawHash],
+            ['message_id' => 'failed:'.$rawHash],
             [
-                'raw_hash' => $rawHash,
                 'status' => 'failed',
                 'failure_reason' => $reason,
                 'failed_at' => now(),
