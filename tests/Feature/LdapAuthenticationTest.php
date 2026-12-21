@@ -439,4 +439,157 @@ class LdapAuthenticationTest extends TestCase
 
         $this->assertSame('Michal Hradecký', $displayName);
     }
+    public function test_same_directory_identity_keeps_local_id_and_replaces_roles(): void
+    {
+        config([
+            'helpdesk.ldap.role_admin_groups' => 'cn=admins,ou=groups,dc=example',
+            'helpdesk.ldap.role_solver_groups' => 'cn=solvers,ou=groups,dc=example',
+        ]);
+        $sync = app(LdapUserSynchronizer::class);
+        $admin = $sync->sync($this->directoryProfile('example-1', 'original', ['cn=admins,ou=groups,dc=example']));
+        $this->assertTrue($admin->isAdmin());
+        $this->assertFalse($admin->isSolver());
+
+        $admin->setRememberToken('old-session');
+        $admin->save();
+        $new = $sync->sync($this->directoryProfile('example-1', 'renamed', ['cn=solvers,ou=groups,dc=example']));
+        $this->assertSame($admin->id, $new->id);
+        $this->assertSame('renamed', $new->username);
+        $this->assertFalse($new->isAdmin());
+        $this->assertTrue($new->isSolver());
+        $this->assertNull($new->remember_token);
+        $this->assertNotSame($admin->password, $new->password);
+    }
+
+    public function test_sync_requires_a_stable_directory_identity(): void
+    {
+        $this->expectException(\App\Services\Ldap\LdapAuthenticationException::class);
+        app(LdapUserSynchronizer::class)->sync($this->directoryProfile(null, 'unlinked'));
+    }
+
+    public function test_directory_identity_cannot_reactivate_an_inactive_local_record(): void
+    {
+        $sync = app(LdapUserSynchronizer::class);
+        $profile = $this->directoryProfile('example-2', 'disabled');
+        $user = $sync->sync($profile);
+        $user->forceFill(['is_active' => false])->save();
+
+        try {
+            $sync->sync($profile);
+            $this->fail('An inactive account must remain inactive.');
+        } catch (\App\Services\Ldap\LdapAuthenticationException) {
+            $this->assertFalse($user->refresh()->is_active);
+        }
+    }
+
+    public function test_ldap_unavailability_keeps_demo_and_dev_fallback_disabled(): void
+    {
+        config([
+            'helpdesk.ldap.enabled' => true,
+            'helpdesk.demo.login_enabled' => true,
+            'helpdesk.auth.allow_temporary_user_fallback' => true,
+        ]);
+        $this->mock(LdapAuthenticator::class, function ($mock): void {
+            $mock->shouldReceive('authenticate')->once()
+                ->andThrow(\App\Services\Ldap\LdapAuthenticationException::unavailable());
+        });
+
+        $this->post(route('login.store'), ['username' => 'directory-user', 'password' => 'fixture'])
+            ->assertSessionHasErrors('username');
+        $this->get(route('dashboard'))->assertRedirect(route('login'));
+        $this->assertGuest();
+    }
+
+    public function test_temporary_user_fallback_stays_disabled_in_production(): void
+    {
+        config(['app.env' => 'production', 'helpdesk.auth.allow_temporary_user_fallback' => true]);
+        User::query()->create(['name' => 'Fixture', 'email' => 'fixture@example.com', 'password' => 'fixture']);
+
+        $this->get(route('tickets.index'))->assertRedirect(route('login'));
+    }
+
+    public function test_login_route_enforces_attempt_budget(): void
+    {
+        config(['helpdesk.ldap.enabled' => true]);
+        $this->mock(LdapAuthenticator::class, function ($mock): void {
+            $mock->shouldReceive('authenticate')->times(5)
+                ->andThrow(\App\Services\Ldap\LdapAuthenticationException::invalidCredentials());
+        });
+
+        $fields = ['username' => 'rate-limit-fixture', 'password' => 'fixture'];
+        for ($i = 0; $i < 5; $i++) {
+            $this->post(route('login.store'), $fields)->assertSessionHasErrors('username');
+        }
+
+        $this->post(route('login.store'), $fields)->assertTooManyRequests();
+        $this->assertGuest();
+    }
+
+    public function test_ldap_session_expires_without_extending_on_activity(): void
+    {
+        config(['helpdesk.ldap.enabled' => true]);
+        $user = app(LdapUserSynchronizer::class)->sync($this->directoryProfile('example-3', 'session-user'));
+        $this->mock(LdapAuthenticator::class, function ($mock) use ($user): void {
+            $mock->shouldReceive('authenticate')->once()->andReturn($user);
+        });
+
+        $this->post(route('login.store'), ['username' => 'session-user', 'password' => 'fixture'])
+            ->assertRedirect(route('dashboard'));
+        $this->travel(479)->minutes();
+        $this->get(route('dashboard'))->assertOk();
+        $this->travel(1)->minutes();
+        $this->get(route('dashboard'))->assertRedirect(route('login'));
+        $this->assertGuest();
+    }
+
+    public function test_ldap_remember_cookie_restores_within_original_deadline(): void
+    {
+        config(['helpdesk.ldap.enabled' => true, 'helpdesk.auth.remember_login_enabled' => true]);
+        $user = app(LdapUserSynchronizer::class)->sync($this->directoryProfile('example-4', 'remembered'));
+        $this->mock(LdapAuthenticator::class, function ($mock) use ($user): void {
+            $mock->shouldReceive('authenticate')->once()->andReturn($user);
+        });
+        $name = Auth::guard()->getRecallerName();
+        $response = $this->post(route('login.store'), [
+            'username' => 'remembered', 'password' => 'fixture', 'remember' => '1',
+        ])->assertRedirect(route('dashboard'));
+        $cookie = $response->getCookie($name, false)->getValue();
+
+        $this->app['session.store']->flush();
+        Auth::forgetGuards();
+        $this->travel(479)->minutes();
+        $this->withUnencryptedCookie($name, $cookie)->get(route('dashboard'))->assertOk();
+
+        $this->app['session.store']->flush();
+        Auth::forgetGuards();
+        $this->travel(1)->minutes();
+        $this->withUnencryptedCookie($name, $cookie)->get(route('dashboard'))
+            ->assertRedirect(route('login'));
+        $this->assertGuest();
+    }
+
+    public function test_ldap_transport_requires_a_matching_tls_mode(): void
+    {
+        $uri = new \ReflectionMethod(LdapAuthenticator::class, 'secureUri');
+        $authenticator = app(LdapAuthenticator::class);
+        config(['helpdesk.ldap.host' => 'directory.example.test', 'helpdesk.ldap.port' => 636, 'helpdesk.ldap.encryption' => 'ldaps']);
+        $this->assertSame('ldaps://directory.example.test:636', $uri->invoke($authenticator));
+
+        config(['helpdesk.ldap.host' => 'ldap://directory.example.test', 'helpdesk.ldap.encryption' => 'ldaps']);
+        $this->expectException(\App\Services\Ldap\LdapAuthenticationException::class);
+        $uri->invoke($authenticator);
+    }
+
+    private function directoryProfile(?string $externalId, string $username, array $groups = []): LdapUserData
+    {
+        return new LdapUserData(
+            username: $username,
+            dn: 'uid='.$username.',dc=example',
+            email: $username.'@example.test',
+            displayName: $username,
+            externalId: $externalId,
+            department: null,
+            groups: $groups,
+        );
+    }
 }

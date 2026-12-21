@@ -126,13 +126,19 @@ This can also be adapted for other group object classes if the LDAP server uses 
 
 ## Encryption
 
-Supported values:
+When LDAP login is enabled, TLS is required in every environment. The only
+supported values for `LDAP_ENCRYPTION` are:
 
-- `none`
-- `starttls`
-- `ldaps`
+- `starttls`: connect over LDAP and negotiate TLS before binding.
+- `ldaps`: connect over TLS from the start.
 
-Use StartTLS or LDAPS in production. The operating system must trust the certificate authority that issued the LDAP server certificate. If the CA is not trusted, LDAP TLS connections can fail even when the LDAP settings are otherwise correct.
+Before upgrading, replace `LDAP_ENCRYPTION=none` with one of these modes and
+configure the corresponding endpoint. From the environment that runs PHP,
+verify that the LDAP client trusts the certificate authority (CA) that issued
+the server certificate and that the server hostname matches the certificate.
+Verify the connection in a non-production environment before deployment.
+Authentication fails if TLS cannot be established; it never falls back to
+an unencrypted connection.
 
 ## Security Notes
 
@@ -140,3 +146,27 @@ Use StartTLS or LDAPS in production. The operating system must trust the certifi
 - Store the bind password only in `.env`.
 - Do not commit real DNs, passwords, or internal hostnames to Git.
 - Test with a non-production LDAP directory before enabling production login.
+
+## Identity and login security
+
+Before upgrading, verify in a non-production environment that the configured
+`LDAP_UNIQUE_ID_ATTRIBUTE` is an immutable, single-valued ID and that its value
+matches existing LDAP-linked accounts. A matching username, email or DN is not
+proof of identity. An older account without a verified matching ID must be
+reconciled by an administrator before login; do not delete or recreate accounts
+to fix the mapping. Renames with the same stable ID retain the local user ID,
+including existing ticket associations. A locally disabled account stays disabled.
+
+Use full group DNs, separated by semicolons when listing several groups.
+A failed directory group lookup does not select a default role. Roles are
+refreshed after direct LDAP authentication; changes invalidate old sessions and
+remember tokens. Immediate directory-wide revocation without a new LDAP login
+is not provided. LDAP requires LDAPS or StartTLS and a trusted certificate. It
+does not fall back to cleartext, demo login, or a development identity.
+
+Existing LDAP sessions may need a fresh sign-in at rollout. LDAP sessions
+have an eight-hour absolute limit in addition to the configured idle limit.
+Remember-me cookies are bounded by the same direct-login window. Use HTTPS
+and secure cookies. The login endpoint permits 5 submissions per account and
+IP, and 30 per IP, per minute. Configure trusted proxies and use a shared
+Laravel cache when multiple instances must enforce the same limits.

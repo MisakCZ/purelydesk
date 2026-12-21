@@ -15,12 +15,14 @@ class HelpdeskAuth
             return $authenticatedUser;
         }
 
-        if (! config('helpdesk.auth.allow_temporary_user_fallback', false)) {
+        if (! config('helpdesk.auth.allow_temporary_user_fallback', false)
+            || config('helpdesk.ldap.enabled', false)
+            || ! in_array(config('app.env'), ['local', 'testing'], true)) {
             return null;
         }
 
         // Temporary development fallback. Must stay explicitly disabled in normal auth mode.
-        return User::query()->orderBy('id')->first();
+        return User::query()->where('is_active', true)->orderBy('id')->first();
     }
 
     public function requireUser(
