@@ -104,3 +104,9 @@ Sledujte bezpečnostní vydání Laravelu a opravy aplikujte včas.
 ### Limity obsahu a diagnostika pošty
 
 Popis ticketu, komentář, interní poznámka a oznámení mají limit 16 000 znaků na vstup. HTML oznámení se znovu sestavuje jen z povolených prvků; výstup po sanitizaci nad 65 000 bajtů se odmítne. Pro příchozí poštu platí limit 26 MiB, 12 úrovní MIME pod kořenem a 100 částí včetně obálek. Pro text komentáře z e-mailu platí stejných 16 000 znaků. Selhání pošty se zaznamená pevným popisem a případně typem výjimky, bez textu výjimky či obsahu pošty. Staré logy a historická diagnostická data se nemění.
+
+### Průběžné kontroly
+
+GitHub CI kontroluje push do `main` a pull requesty s cílem `main` nebo `maintenance/sec-*`. Má pouze čtecí přístup k repozitáři, neponechává přihlašovací údaje po checkoutu, verze Actions připíná na commity a nevyužívá prostředí pro nasazení ani tajné hodnoty aplikace. Kontroluje změny commitů, prověřuje uzamčené Composer a npm závislosti, spouští ochranné kontroly testovací databáze a izolované PHP testy a porovnává dva frontendové buildy ze stejného lockfile a verze Node. Neúspěšný nebo nedostupný audit blokuje CI; podrobnosti ověřte v důvěryhodném neveřejném checkoutu přes `composer audit --locked` a `npm audit`. CI podrobné výsledky auditu nezveřejňuje.
+
+Dependabot po sloučení konfigurace do výchozí větve navrhuje týdenní aktualizace Composer, npm a GitHub Actions. Jeho pull requesty podléhají revizi; konfigurace nezapíná auto-merge ani nemění nastavení repozitáře. Standardní testy zůstávají na SQLite `:memory:`, se syntetickými daty a poštou pouze v paměti. Testy opakovaných odpovědí a shody s ticketem nedokládají souběh na MariaDB; před zapnutím produkčního příjmu ověřte dva souběžné procesy v samostatně schváleném dočasném prostředí.

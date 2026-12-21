@@ -104,3 +104,9 @@ Review Laravel security releases and apply patches promptly.
 ### Content limits and mail diagnostics
 
 Ticket descriptions, comments, notes and announcements allow up to 16,000 characters per input. Announcement HTML is parsed and rebuilt from an allowlist; sanitized output over 65,000 bytes is refused. Incoming mail is limited to 26 MiB of raw input, 12 nested MIME levels below the root and 100 parts including containers. The 16,000-character limit also applies to inbound comment text. Mail failure logging records a fixed event and, where useful, the exception type rather than the exception message or mail content. Existing logs and historical diagnostic records are unchanged.
+
+### Continuous checks
+
+GitHub CI checks pushes to `main` and pull requests targeting `main` or `maintenance/sec-*`. It uses read-only repository access, no persistent checkout credentials, pinned Actions, and no deployment environments or application secrets. It checks the committed diff, audits the locked Composer and npm dependencies, runs the test database safety checks and isolated PHP tests, and compares two frontend builds from the same lockfile and Node version. A failed or unavailable registry audit blocks CI; inspect the detailed output in a trusted, private checkout with `composer audit --locked` and `npm audit`. CI does not publish detailed audit reports.
+
+The Dependabot configuration proposes weekly Composer, npm and Actions updates for the default branch once the configuration is merged there. Review its pull requests; the configuration does not enable auto-merge or change repository settings. Keep the standard test application on SQLite `:memory:` with synthetic fixtures and the in-memory mail transport. Repeated-reply and ticket-matching tests do not prove concurrency on MariaDB; verify that separately with two workers in a separately authorized disposable environment before enabling inbound production mail.
