@@ -42,6 +42,11 @@ class LdapAuthenticator
             throw LdapAuthenticationException::invalidCredentials();
         }
 
+        $externalIds = $this->entryValues($entry, (string) config('helpdesk.ldap.unique_id_attribute', 'guid'));
+        if (count($externalIds) !== 1) {
+            throw LdapAuthenticationException::notAuthorized();
+        }
+
         $ldapUsername = $this->entryValue($entry, config('helpdesk.ldap.username_attribute', 'uid')) ?? $username;
 
         return $this->synchronizer->sync(new LdapUserData(
@@ -49,7 +54,7 @@ class LdapAuthenticator
             dn: $userDn,
             email: $this->entryValue($entry, config('helpdesk.ldap.email_attribute', 'mail')),
             displayName: $this->entryDisplayName($entry, $ldapUsername),
-            externalId: $this->entryValue($entry, config('helpdesk.ldap.unique_id_attribute', 'guid')),
+            externalId: $externalIds[0],
             department: $this->entryValue($entry, config('helpdesk.ldap.department_attribute', 'department')),
             groups: $this->resolveGroups($serviceConnection, $entry),
         ));
@@ -60,37 +65,54 @@ class LdapAuthenticator
      */
     private function connect(): mixed
     {
-        $host = (string) config('helpdesk.ldap.host', '');
-        $port = (int) config('helpdesk.ldap.port', 389);
+        $uri = $this->secureUri();
+        $encryption = strtolower((string) config('helpdesk.ldap.encryption', 'starttls'));
 
-        if ($host === '') {
+        // OpenLDAP reads the process default when it creates a TLS context.
+        if (! defined('LDAP_OPT_X_TLS_REQUIRE_CERT') || ! defined('LDAP_OPT_X_TLS_DEMAND')
+            || ! @ldap_set_option(null, LDAP_OPT_X_TLS_REQUIRE_CERT, LDAP_OPT_X_TLS_DEMAND)) {
             throw LdapAuthenticationException::unavailable();
         }
 
-        $encryption = strtolower((string) config('helpdesk.ldap.encryption', 'none'));
-        $connectionHost = $encryption === 'ldaps' && ! str_starts_with($host, 'ldaps://')
-            ? 'ldaps://'.$host
-            : $host;
+        $connection = @ldap_connect($uri);
 
-        $connection = @ldap_connect($connectionHost, $port);
-
-        if ($connection === false) {
+        if ($connection === false
+            || ! ldap_set_option($connection, LDAP_OPT_PROTOCOL_VERSION, 3)
+            || ! ldap_set_option($connection, LDAP_OPT_REFERRALS, 0)) {
             throw LdapAuthenticationException::unavailable();
         }
 
-        ldap_set_option($connection, LDAP_OPT_PROTOCOL_VERSION, 3);
-        ldap_set_option($connection, LDAP_OPT_REFERRALS, 0);
-
-        $networkTimeout = (int) config('helpdesk.ldap.network_timeout', 5);
-        if ($networkTimeout > 0 && defined('LDAP_OPT_NETWORK_TIMEOUT')) {
-            ldap_set_option($connection, LDAP_OPT_NETWORK_TIMEOUT, $networkTimeout);
-        }
-
-        if ($encryption === 'starttls' && ! @ldap_start_tls($connection)) {
+        $timeout = max(1, min(30, (int) config('helpdesk.ldap.network_timeout', 5)));
+        if (! ldap_set_option($connection, LDAP_OPT_NETWORK_TIMEOUT, $timeout)
+            || ($encryption === 'starttls' && ! @ldap_start_tls($connection))) {
             throw LdapAuthenticationException::unavailable();
         }
 
         return $connection;
+    }
+
+    private function secureUri(): string
+    {
+        $host = trim((string) config('helpdesk.ldap.host', ''));
+        $encryption = strtolower((string) config('helpdesk.ldap.encryption', 'starttls'));
+        $scheme = match ($encryption) {
+            'ldaps' => 'ldaps',
+            'starttls' => 'ldap',
+            default => throw LdapAuthenticationException::unavailable(),
+        };
+        $endpoint = parse_url(str_contains($host, '://') ? $host : $scheme.'://'.$host);
+        $hostname = $endpoint['host'] ?? '';
+        $port = $endpoint['port'] ?? (int) config('helpdesk.ldap.port', $scheme === 'ldaps' ? 636 : 389);
+
+        if (($endpoint['scheme'] ?? null) !== $scheme
+            || array_diff(array_keys($endpoint ?: []), ['scheme', 'host', 'port'])
+            || (! preg_match('/^[a-z0-9._-]+$/iD', $hostname)
+                && ! filter_var(trim($hostname, '[]'), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6))
+            || $port < 1 || $port > 65535) {
+            throw LdapAuthenticationException::unavailable();
+        }
+
+        return $scheme.'://'.$hostname.':'.$port;
     }
 
     /**
@@ -100,6 +122,10 @@ class LdapAuthenticator
     {
         $bindDn = (string) config('helpdesk.ldap.bind_dn', '');
         $bindPassword = (string) config('helpdesk.ldap.bind_password', '');
+        if (($bindDn === '') !== ($bindPassword === '')) {
+            throw LdapAuthenticationException::unavailable();
+        }
+
         $bound = $bindDn !== ''
             ? @ldap_bind($connection, $bindDn, $bindPassword)
             : @ldap_bind($connection);
@@ -118,7 +144,7 @@ class LdapAuthenticator
         $baseDn = (string) config('helpdesk.ldap.base_dn', '');
         $filterTemplate = (string) config('helpdesk.ldap.user_filter', '(&(objectClass=person)(uid={username}))');
 
-        if ($baseDn === '') {
+        if ($baseDn === '' || ! str_contains($filterTemplate, '{username}')) {
             throw LdapAuthenticationException::unavailable();
         }
 
@@ -140,7 +166,11 @@ class LdapAuthenticator
 
         $entries = ldap_get_entries($connection, $search);
 
-        if (($entries['count'] ?? 0) < 1) {
+        if ($entries === false) {
+            throw LdapAuthenticationException::unavailable();
+        }
+
+        if (($entries['count'] ?? 0) !== 1) {
             throw LdapAuthenticationException::invalidCredentials();
         }
 
@@ -216,13 +246,16 @@ class LdapAuthenticator
             )
             : sprintf('(&%s(%s=%s))', $filterTemplate, $memberAttribute, $this->escapeFilterValue($userDn));
 
-        $search = @ldap_search($connection, $baseDn, $filter, ['dn', 'cn']);
+        $search = @ldap_search($connection, $baseDn, $filter, ['1.1']);
 
         if ($search === false) {
-            return [];
+            throw LdapAuthenticationException::unavailable();
         }
 
         $entries = ldap_get_entries($connection, $search);
+        if ($entries === false) {
+            throw LdapAuthenticationException::unavailable();
+        }
         $groups = [];
 
         for ($index = 0; $index < (int) ($entries['count'] ?? 0); $index++) {
@@ -230,9 +263,6 @@ class LdapAuthenticator
                 $groups[] = (string) $entries[$index]['dn'];
             }
 
-            foreach ($this->entryValues($entries[$index], 'cn') as $commonName) {
-                $groups[] = $commonName;
-            }
         }
 
         return $groups;

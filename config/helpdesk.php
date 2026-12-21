@@ -216,7 +216,7 @@ return [
         'enabled' => env('LDAP_ENABLED', false),
         'host' => env('LDAP_HOST'),
         'port' => (int) env('LDAP_PORT', 389),
-        'encryption' => env('LDAP_ENCRYPTION', 'none'),
+        'encryption' => env('LDAP_ENCRYPTION', 'starttls'),
         'base_dn' => env('LDAP_BASE_DN'),
         'bind_dn' => env('LDAP_BIND_DN'),
         'bind_password' => env('LDAP_BIND_PASSWORD'),

@@ -140,3 +140,27 @@ V produkci používejte StartTLS nebo LDAPS. Operační systém musí důvěřov
 - Bind heslo ukládejte pouze v `.env`.
 - Do Gitu neukládejte skutečné DN, hesla ani interní hostname.
 - Před zapnutím produkčního přihlášení testujte proti neprodukčnímu LDAP adresáři.
+
+## Identita a zabezpečení přihlášení
+
+Před aktualizací ověřte mimo produkci, že `LDAP_UNIQUE_ID_ATTRIBUTE` vrací
+neměnný identifikátor s jedinou hodnotou a že tato hodnota odpovídá stávajícím
+účtům napojeným na LDAP. Shoda uživatelského jména, e-mailu nebo DN identitu
+nedokládá. Starší účet bez ověřené shody musí před přihlášením spárovat správce;
+účty kvůli tomu nemažte ani nezakládejte znovu. Přejmenování se stejným
+identifikátorem zachová místní ID a vazby ticketů. Lokálně deaktivovaný účet
+zůstane deaktivovaný.
+
+Používejte úplné DN skupin, ve výčtu oddělené středníkem. Při chybě
+vyhledání skupin se výchozí role nepřidělí. Role se obnovují při přímém
+přihlášení přes LDAP; jejich změna zneplatní staré relace a tokeny pro
+zapamatování. Okamžité odvolání práv přímo v adresáři bez nového přihlášení
+není podporováno. LDAP vyžaduje LDAPS nebo StartTLS a důvěryhodný certifikát.
+Při chybě nepřejde na nešifrované spojení, demo účet ani vývojovou identitu.
+
+Po aktualizaci může být potřeba nové přihlášení. Vedle nastaveného limitu
+nečinnosti má relace LDAP absolutní limit osm hodin. Stejné okno od
+přímého přihlášení platí pro zapamatování přihlášení. Používejte HTTPS
+a zabezpečené cookies. Přihlášení dovoluje 5 odeslání za minutu pro
+kombinaci účtu a IP a 30 za minutu pro IP. Nastavte důvěryhodné proxy
+a pro jednotné limity na více instancích sdílenou cache Laravelu.

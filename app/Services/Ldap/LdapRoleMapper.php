@@ -54,15 +54,12 @@ class LdapRoleMapper
     {
         $value = (string) config('helpdesk.ldap.'.$configKey, '');
 
-        $groups = array_map(
-            fn (string $group) => $this->normalize($group),
-            str_contains($value, ';') ? explode(';', $value) : explode(',', $value),
-        );
+        // Commas belong to DNs; use semicolons to separate configured DNs.
+        $groups = array_map($this->normalize(...), explode(';', $value));
 
-        // Keep a full DN value valid even when it contains commas.
-        $groups[] = $this->normalize($value);
-
-        return array_values(array_unique(array_filter($groups)));
+        return array_values(array_unique(array_filter($groups,
+            static fn (string $group): bool => preg_match('/^[a-z][a-z0-9-]*=.+,[a-z][a-z0-9-]*=.+$/iD', $group) === 1,
+        )));
     }
 
     private function normalize(string $value): string

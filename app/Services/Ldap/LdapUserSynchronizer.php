@@ -4,6 +4,8 @@ namespace App\Services\Ldap;
 
 use App\Models\Role;
 use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class LdapUserSynchronizer
@@ -16,71 +18,83 @@ class LdapUserSynchronizer
 
     public function sync(LdapUserData $ldapUser): User
     {
-        $roleSlugs = $this->roleMapper->roleSlugsForGroups($ldapUser->groups);
-
-        if ($roleSlugs === []) {
+        $externalId = $this->normalizeExternalId($ldapUser->externalId);
+        if ($externalId === null || trim($externalId) === '' || strlen($externalId) > 255) {
             throw LdapAuthenticationException::notAuthorized();
         }
 
-        $externalId = $this->normalizeExternalId($ldapUser->externalId);
-        $user = $this->resolveUser($ldapUser, $externalId);
-        $displayName = $ldapUser->displayName ?: $ldapUser->username;
-        $email = $ldapUser->email ?: $this->fallbackEmail($ldapUser->username);
+        $roleSlugs = $this->roleMapper->roleSlugsForGroups($ldapUser->groups);
 
-        $user->forceFill([
-            'username' => $ldapUser->username,
-            'name' => $displayName,
-            'display_name' => $displayName,
-            'email' => $email,
-            'ldap_dn' => $ldapUser->dn,
-            'external_id' => $externalId,
-            'department' => $ldapUser->department,
-            'auth_source' => 'ldap',
-            'is_active' => true,
-            'last_login_at' => now(),
-        ]);
+        try {
+            $user = DB::transaction(function () use ($ldapUser, $externalId, $roleSlugs): ?User {
+                $user = User::query()->where('external_id', $externalId)->lockForUpdate()->first();
+                if ($user !== null && ($user->auth_source !== 'ldap'
+                    || $user->is_active !== true
+                    || ! hash_equals($user->external_id, $externalId))) {
+                    throw LdapAuthenticationException::notAuthorized();
+                }
 
-        if (! $user->exists || empty($user->password)) {
-            $user->password = Str::random(64);
+                $roleIds = Role::query()->whereIn('slug', $roleSlugs)->pluck('id')->all();
+                if (count($roleIds) !== count($roleSlugs)) {
+                    throw LdapAuthenticationException::unavailable();
+                }
+
+                if ($roleIds === []) {
+                    if ($user !== null) {
+                        $this->invalidateSessions($user);
+                        $user->roles()->detach();
+                        $user->save();
+                    }
+
+                    return null;
+                }
+
+                $email = $ldapUser->email ?: $this->fallbackEmail($ldapUser->username);
+                $collision = User::query()
+                    ->when($user !== null, fn ($query) => $query->whereKeyNot($user->getKey()))
+                    ->where(fn ($query) => $query->where('username', $ldapUser->username)->orWhere('email', $email))
+                    ->exists();
+                if ($collision) {
+                    throw LdapAuthenticationException::notAuthorized();
+                }
+
+                $user ??= new User;
+                $displayName = $ldapUser->displayName ?: $ldapUser->username;
+                $user->forceFill([
+                    'username' => $ldapUser->username,
+                    'name' => $displayName,
+                    'display_name' => $displayName,
+                    'email' => $email,
+                    'ldap_dn' => $ldapUser->dn,
+                    'external_id' => $externalId,
+                    'department' => $ldapUser->department,
+                    'auth_source' => 'ldap',
+                    'is_active' => true,
+                    'last_login_at' => now(),
+                ]);
+
+                if (! $user->exists || empty($user->password)
+                    || $user->roles()->pluck('roles.id')->all() !== $roleIds) {
+                    $this->invalidateSessions($user);
+                }
+
+                $user->save();
+                $user->roles()->sync($roleIds);
+
+                return $user->refresh();
+            }, 3);
+        } catch (UniqueConstraintViolationException) {
+            // A concurrent identity write must not link the login to another row.
+            throw LdapAuthenticationException::notAuthorized();
         }
 
-        $user->save();
-
-        $roleIds = Role::query()
-            ->whereIn('slug', $roleSlugs)
-            ->pluck('id')
-            ->all();
-
-        $user->roles()->sync($roleIds);
-
-        return $user->refresh();
+        return $user ?? throw LdapAuthenticationException::notAuthorized();
     }
 
-    private function resolveUser(LdapUserData $ldapUser, ?string $externalId): User
+    private function invalidateSessions(User $user): void
     {
-        if ($externalId !== null && $externalId !== '') {
-            $user = User::query()->where('external_id', $externalId)->first();
-
-            if ($user instanceof User) {
-                return $user;
-            }
-        }
-
-        $user = User::query()->where('username', $ldapUser->username)->first();
-
-        if ($user instanceof User) {
-            return $user;
-        }
-
-        if ($ldapUser->email !== null && $ldapUser->email !== '') {
-            $user = User::query()->where('email', $ldapUser->email)->first();
-
-            if ($user instanceof User) {
-                return $user;
-            }
-        }
-
-        return new User();
+        $user->password = Str::random(64);
+        $user->setRememberToken(null);
     }
 
     private function normalizeExternalId(?string $externalId): ?string
@@ -95,7 +109,8 @@ class LdapUserSynchronizer
             return 'base64:'.base64_encode($externalId);
         }
 
-        return $externalId;
+        // A text identifier cannot occupy the namespace of encoded binary IDs.
+        return str_starts_with(strtolower($externalId), 'base64:') ? null : $externalId;
     }
 
     private function fallbackEmail(string $username): string
