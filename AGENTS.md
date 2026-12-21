@@ -13,6 +13,6 @@
 
 ## Tests
 
-- Run the complete test suite with `composer test` so Laravel configuration cache is cleared first.
+- Run the complete test suite with `composer test` in an isolated, uncached checkout. Tests refuse an existing cache and never clear it.
 - Direct `php artisan test` runs are also guarded and must stop unless `APP_ENV=testing`, the database connection is `sqlite`, and its database is exactly `:memory:`.
 - Never bypass the test database safety checks or run tests while `bootstrap/cache/config.php` exists.

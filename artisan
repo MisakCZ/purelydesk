@@ -3,28 +3,44 @@
 
 use Illuminate\Foundation\Application;
 use Symfony\Component\Console\Input\ArgvInput;
+use Tests\TestDatabaseSafety;
 
 define('LARAVEL_START', microtime(true));
 
-$arguments = array_slice($_SERVER['argv'] ?? [], 1);
-
-if (in_array('test', $arguments, true) && is_file(__DIR__.'/bootstrap/cache/config.php')) {
-    fwrite(STDERR, implode(PHP_EOL, [
-        'PurelyDesk tests were stopped to protect a non-test database.',
-        '- Laravel configuration cache exists at bootstrap/cache/config.php.',
-        'Run `php artisan config:clear` and verify APP_ENV=testing, DB_CONNECTION=sqlite, and DB_DATABASE=:memory: before retrying.',
-        '',
-    ]));
-    exit(86);
-}
-
 // Register the Composer autoloader...
 require __DIR__.'/vendor/autoload.php';
+
+$input = new ArgvInput;
+// The unbound Symfony input treats a separate --env value as positional.
+$commandArguments = $_SERVER['argv'] ?? [];
+if (($envIndex = array_search('--env', $commandArguments, true)) !== false) {
+    array_splice($commandArguments, $envIndex, 2);
+}
+$isTest = in_array((new ArgvInput($commandArguments))->getFirstArgument(), ['te', 'tes', 'test'], true);
+
+// Guard the test runner itself, before booting Laravel or loading its cache.
+if ($isTest) {
+    try {
+        $environment = $input->getParameterOption('--env');
+        if ($environment !== false && $environment !== 'testing') {
+            TestDatabaseSafety::reject('Use the testing environment for this command.');
+        }
+        TestDatabaseSafety::checkFiles(__DIR__);
+        TestDatabaseSafety::checkEnvironment(initialize: true);
+    } catch (RuntimeException $exception) {
+        fwrite(STDERR, $exception->getMessage().PHP_EOL);
+        exit(86);
+    }
+}
 
 // Bootstrap Laravel and handle the command...
 /** @var Application $app */
 $app = require_once __DIR__.'/bootstrap/app.php';
 
-$status = $app->handleCommand(new ArgvInput);
+if ($isTest) {
+    TestDatabaseSafety::guardBoot($app);
+}
+
+$status = $app->handleCommand($input);
 
 exit($status);
