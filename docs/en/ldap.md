@@ -140,3 +140,27 @@ Use StartTLS or LDAPS in production. The operating system must trust the certifi
 - Store the bind password only in `.env`.
 - Do not commit real DNs, passwords, or internal hostnames to Git.
 - Test with a non-production LDAP directory before enabling production login.
+
+## Identity and login security
+
+Before upgrading, verify in a non-production environment that the configured
+`LDAP_UNIQUE_ID_ATTRIBUTE` is an immutable, single-valued ID and that its value
+matches existing LDAP-linked accounts. A matching username, email or DN is not
+proof of identity. An older account without a verified matching ID must be
+reconciled by an administrator before login; do not delete or recreate accounts
+to fix the mapping. Renames with the same stable ID retain the local user ID,
+including existing ticket associations. A locally disabled account stays disabled.
+
+Use full group DNs, separated by semicolons when listing several groups.
+A failed directory group lookup does not select a default role. Roles are
+refreshed after direct LDAP authentication; changes invalidate old sessions and
+remember tokens. Immediate directory-wide revocation without a new LDAP login
+is not provided. LDAP requires LDAPS or StartTLS and a trusted certificate. It
+does not fall back to cleartext, demo login, or a development identity.
+
+Existing LDAP sessions may need a fresh sign-in at rollout. LDAP sessions
+have an eight-hour absolute limit in addition to the configured idle limit.
+Remember-me cookies are bounded by the same direct-login window. Use HTTPS
+and secure cookies. The login endpoint permits 5 submissions per account and
+IP, and 30 per IP, per minute. Configure trusted proxies and use a shared
+Laravel cache when multiple instances must enforce the same limits.

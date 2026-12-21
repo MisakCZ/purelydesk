@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\Auth\DemoAuthenticator;
 use App\Services\Ldap\LdapAuthenticationException;
 use App\Services\Ldap\LdapAuthenticator;
+use App\Services\Ldap\LdapSession;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -55,8 +56,19 @@ class LoginController extends Controller
         $remember = (bool) config('helpdesk.auth.remember_login_enabled', true)
             && $request->boolean('remember');
 
+        if ($user->auth_source === 'ldap' && $remember) {
+            if (! app(LdapSession::class)->prepareRememberToken($user)) {
+                throw ValidationException::withMessages(['username' => __('auth.failed')]);
+            }
+            Auth::guard()->setRememberDuration(LdapSession::MAX_MINUTES);
+        }
+
         Auth::login($user, $remember);
-        $request->session()->regenerate();
+        $request->session()->regenerate(true);
+
+        if ($user->auth_source === 'ldap') {
+            app(LdapSession::class)->start($request, $user);
+        }
 
         return redirect()->intended(route('dashboard'));
     }
