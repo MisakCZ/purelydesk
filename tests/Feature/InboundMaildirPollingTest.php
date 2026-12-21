@@ -12,6 +12,7 @@ use App\Models\TicketStatus;
 use App\Models\User;
 use App\Services\InboundAttachmentRejectedNotifier;
 use App\Services\TicketReplyTokenService;
+use App\Support\HelpdeskContentLimits;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
@@ -352,6 +353,23 @@ class InboundMaildirPollingTest extends TestCase
         $this->assertNotSame($old->token, $new->token);
         $this->assertSame($old->id, $new->id);
         $this->assertSame($new->id, $service->findToken($new->token)?->id);
+    }
+
+    public function test_inbound_text_limit_accepts_boundary_and_ignores_larger_reply(): void
+    {
+        $owner = $this->createUser('limits@example.org', [$this->userRole]);
+        $ticket = $this->createTicket($owner);
+        $address = 'helpdesk-replies+'.$this->replyToken($ticket, $owner).'@example.org';
+        $body = str_repeat('ž', HelpdeskContentLimits::TEXT_CHARACTERS);
+
+        $this->putMail('at-limit.eml', $this->rawEmail($owner->email, $address, '<at-limit@example.org>', body: $body));
+        $this->putMail('over-limit.eml', $this->rawEmail($owner->email, $address, '<over-limit@example.org>', body: $body.'ž'));
+        $this->artisan('helpdesk:fetch-inbound-mail')->assertExitCode(0);
+
+        $this->assertSame($body, TicketComment::query()->sole()->body);
+        $this->assertSame('body_size_limit', IncomingEmail::query()->where('status', 'ignored')->sole()->failure_reason);
+        $this->assertFileExists($this->processedDir.'/at-limit.eml');
+        $this->assertFileExists($this->failedDir.'/over-limit.eml');
     }
 
     public function test_scheduler_contains_inbound_mail_command(): void

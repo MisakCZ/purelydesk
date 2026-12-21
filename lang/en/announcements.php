@@ -81,6 +81,7 @@ return [
         'deleted' => 'Announcement was deleted successfully.',
     ],
     'validation' => [
+        'body_too_large' => 'The formatted announcement is too large.',
         'author_missing' => 'The announcement cannot be saved yet because there is no user in the database.',
     ],
     'values' => [

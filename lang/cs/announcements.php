@@ -81,6 +81,7 @@ return [
         'deleted' => 'Oznámení bylo úspěšně smazáno.',
     ],
     'validation' => [
+        'body_too_large' => 'Naformátované oznámení je příliš dlouhé.',
         'author_missing' => 'Oznámení zatím nelze uložit, protože v databázi neexistuje žádný uživatel.',
     ],
     'values' => [

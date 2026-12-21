@@ -8,7 +8,7 @@ use App\Models\User;
 use App\Notifications\TicketNotificationBatchNotification;
 use App\Policies\TicketPolicy;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class TicketNotificationBatchSender
@@ -142,12 +142,12 @@ class TicketNotificationBatchSender
             TicketNotificationBatch::query()->whereKey($batchId)->update([
                 'status' => TicketNotificationBatch::STATUS_FAILED,
                 'failed_at' => now(),
-                'last_error' => Str::limit($exception->getMessage(), 2000, ''),
+                'last_error' => 'mail_delivery_failed',
                 'send_after' => now()->addMinutes(5),
                 'updated_at' => now(),
             ]);
 
-            report($exception);
+            Log::warning('Ticket notification batch delivery failed.', ['exception' => $exception::class]);
 
             return 'failed';
         }

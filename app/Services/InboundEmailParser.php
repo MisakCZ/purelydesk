@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\HelpdeskContentLimits;
 use Illuminate\Support\Str;
 
 class InboundEmailParser
@@ -10,7 +11,8 @@ class InboundEmailParser
     {
         [$headerBlock, $bodyBlock] = $this->splitHeaderAndBody($raw);
         $headers = $this->parseHeaders($headerBlock);
-        $parts = $this->parsePart($headers, $bodyBlock);
+        $budget = HelpdeskContentLimits::MIME_PARTS;
+        $parts = $this->parsePart($headers, $bodyBlock, 0, $budget);
         $textBody = $this->firstBody($parts, 'text/plain');
         $htmlBody = $this->firstBody($parts, 'text/html');
 
@@ -78,14 +80,18 @@ class InboundEmailParser
      * @param  array<string, array<int, string>>  $headers
      * @return array<int, array<string, mixed>>
      */
-    private function parsePart(array $headers, string $body): array
+    private function parsePart(array $headers, string $body, int $depth, int &$budget): array
     {
+        if ($depth > HelpdeskContentLimits::MIME_DEPTH || --$budget < 0) {
+            throw new \LengthException('MIME structure limit exceeded.');
+        }
+
         $contentType = $this->firstHeader($headers, 'Content-Type') ?: 'text/plain';
         $boundary = $this->headerParameter($contentType, 'boundary');
 
         if ($boundary !== null && str_contains(Str::lower($contentType), 'multipart/')) {
             $parts = [];
-            $segments = preg_split('/--'.preg_quote($boundary, '/').'(--)?\s*\n/', str_replace("\r\n", "\n", $body));
+            $segments = preg_split('/^--'.preg_quote($boundary, '/').'(?:--)?[ \t]*(?:\n|$)/m', str_replace("\r\n", "\n", $body), HelpdeskContentLimits::MIME_PARTS + 2);
 
             foreach ($segments ?: [] as $segment) {
                 $segment = trim($segment, "\n");
@@ -95,7 +101,7 @@ class InboundEmailParser
                 }
 
                 [$childHeaderBlock, $childBody] = $this->splitHeaderAndBody($segment);
-                $parts = array_merge($parts, $this->parsePart($this->parseHeaders($childHeaderBlock), $childBody));
+                $parts = array_merge($parts, $this->parsePart($this->parseHeaders($childHeaderBlock), $childBody, $depth + 1, $budget));
             }
 
             return $parts;

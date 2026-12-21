@@ -6,14 +6,16 @@ use App\Models\Ticket;
 use App\Models\TicketComment;
 use App\Models\User;
 use App\Policies\TicketPolicy;
-use App\Support\ResolvesHelpdeskUser;
-use App\Services\TicketAttachmentService;
 use App\Services\TicketActivityService;
+use App\Services\TicketAttachmentService;
 use App\Services\TicketHistoryService;
 use App\Services\TicketNotificationService;
 use App\Services\TicketWorkflowAutomationService;
+use App\Support\HelpdeskContentLimits;
+use App\Support\ResolvesHelpdeskUser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class TicketCommentController extends Controller
@@ -26,29 +28,33 @@ class TicketCommentController extends Controller
         $actor = $this->currentHelpdeskUser();
 
         $validated = $request->validateWithBag('comment', [
-            'body' => ['required', 'string'],
+            'body' => ['required', 'string', 'max:'.HelpdeskContentLimits::TEXT_CHARACTERS],
             'parent_id' => ['nullable', 'integer'],
             ...$this->ticketAttachmentService()->validationRules(),
         ]);
 
         $parentComment = $this->resolveReplyParent($ticket, $validated['parent_id'] ?? null);
 
-        $comment = $this->createComment(
-            $ticket,
-            $validated['body'],
-            'public',
-            'comment',
-            'body',
-            $parentComment?->id,
-        );
+        $comment = DB::transaction(function () use ($ticket, $validated, $parentComment, $request, $actor): TicketComment {
+            $comment = $this->createComment(
+                $ticket,
+                $validated['body'],
+                'public',
+                'comment',
+                'body',
+                $parentComment?->id,
+            );
 
-        $this->ticketAttachmentService()->storeMany(
-            $ticket,
-            $request->file('attachments', []),
-            $actor,
-            $comment,
-            'public',
-        );
+            $this->ticketAttachmentService()->storeMany(
+                $ticket,
+                $request->file('attachments', []),
+                $actor,
+                $comment,
+                'public',
+            );
+
+            return $comment;
+        });
 
         $activity = $this->ticketActivityService()->recordPublicComment($ticket, $comment, $actor);
 
@@ -91,7 +97,7 @@ class TicketCommentController extends Controller
         $this->authorizeTicketAbility('commentInternal', $ticket);
 
         $validated = $request->validateWithBag('internalNote', [
-            'note_body' => ['required', 'string'],
+            'note_body' => ['required', 'string', 'max:'.HelpdeskContentLimits::TEXT_CHARACTERS],
         ]);
 
         $actor = $this->currentHelpdeskUser();
@@ -111,8 +117,7 @@ class TicketCommentController extends Controller
         string $errorBag,
         string $errorKey = 'body',
         ?int $parentId = null,
-    ): TicketComment
-    {
+    ): TicketComment {
         $attributes = [
             'ticket_id' => $ticket->id,
             'user_id' => $this->resolveAuthor($errorBag, $errorKey)->id,

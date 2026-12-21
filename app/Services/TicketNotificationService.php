@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Notifications\TicketEventNotification;
+use Illuminate\Support\Facades\Log;
 
 class TicketNotificationService
 {
@@ -45,7 +46,11 @@ class TicketNotificationService
                 continue;
             }
 
-            $recipient->notify(new TicketEventNotification($ticket, $event, $context));
+            try {
+                $recipient->notify(new TicketEventNotification($ticket, $event, $context));
+            } catch (\Throwable $exception) {
+                Log::warning('Ticket notification delivery failed.', ['exception' => $exception::class]);
+            }
         }
 
         if ($this->batches->enabled() && $this->batches->shouldFlushImmediately($event)) {

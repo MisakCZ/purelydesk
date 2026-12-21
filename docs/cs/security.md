@@ -100,3 +100,7 @@ php artisan test
 ```
 
 Sledujte bezpečnostní vydání Laravelu a opravy aplikujte včas.
+
+### Limity obsahu a diagnostika pošty
+
+Popis ticketu, komentář, interní poznámka a oznámení mají limit 16 000 znaků na vstup. HTML oznámení se znovu sestavuje jen z povolených prvků; výstup po sanitizaci nad 65 000 bajtů se odmítne. Pro příchozí poštu platí limit 26 MiB, 12 úrovní MIME pod kořenem a 100 částí včetně obálek. Pro text komentáře z e-mailu platí stejných 16 000 znaků. Selhání pošty se zaznamená pevným popisem a případně typem výjimky, bez textu výjimky či obsahu pošty. Staré logy a historická diagnostická data se nemění.
