@@ -372,6 +372,27 @@ class InboundMaildirPollingTest extends TestCase
         $this->assertFileExists($this->failedDir.'/over-limit.eml');
     }
 
+    public function test_ticket_marker_must_agree_with_the_reply_token(): void
+    {
+        $owner = $this->createUser('reply-fixture@example.org', [$this->userRole]);
+        $ticket = $this->createTicket($owner);
+        $other = $this->createTicket($owner);
+        $address = 'helpdesk-replies+'.$this->replyToken($ticket, $owner).'@example.org';
+
+        $this->putMail('mismatched-ticket.eml', $this->rawEmail(
+            from: $owner->email,
+            to: $address,
+            messageId: '<mismatched-ticket@example.org>',
+            subject: 'Re: [Helpdesk #'.$other->ticket_number.'] Example',
+            body: 'Synthetic reply.',
+        ));
+        $this->artisan('helpdesk:fetch-inbound-mail')->assertExitCode(0);
+
+        $this->assertDatabaseCount('ticket_comments', 0);
+        $this->assertSame('ticket_mismatch', IncomingEmail::query()->sole()->failure_reason);
+        $this->assertFileExists($this->failedDir.'/mismatched-ticket.eml');
+    }
+
     public function test_scheduler_contains_inbound_mail_command(): void
     {
         Artisan::call('schedule:list');
