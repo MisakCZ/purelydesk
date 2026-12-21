@@ -126,13 +126,19 @@ This can also be adapted for other group object classes if the LDAP server uses 
 
 ## Encryption
 
-Supported values:
+When LDAP login is enabled, TLS is required in every environment. The only
+supported values for `LDAP_ENCRYPTION` are:
 
-- `none`
-- `starttls`
-- `ldaps`
+- `starttls`: connect over LDAP and negotiate TLS before binding.
+- `ldaps`: connect over TLS from the start.
 
-Use StartTLS or LDAPS in production. The operating system must trust the certificate authority that issued the LDAP server certificate. If the CA is not trusted, LDAP TLS connections can fail even when the LDAP settings are otherwise correct.
+Before upgrading, replace `LDAP_ENCRYPTION=none` with one of these modes and
+configure the corresponding endpoint. From the environment that runs PHP,
+verify that the LDAP client trusts the certificate authority (CA) that issued
+the server certificate and that the server hostname matches the certificate.
+Verify the connection in a non-production environment before deployment.
+Authentication fails if TLS cannot be established; it never falls back to
+an unencrypted connection.
 
 ## Security Notes
 
