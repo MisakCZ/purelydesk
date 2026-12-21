@@ -31,7 +31,8 @@ Continuous integration runs Composer validation, Laravel tests, frontend build, 
 ## Technology Stack
 
 - Laravel
-- PHP 8.4+
+- PHP 8.4.1 or newer in PHP 8.x
+- Node.js (asset builds): 20.19+ on 20.x or 22.13+ on 22.x (current Node 22 LTS recommended).
 - MariaDB or MySQL
 - LDAP-compatible directory server
 - Nginx or Apache compatible deployment

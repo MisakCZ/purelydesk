@@ -31,7 +31,8 @@ Continuous integration ověřuje Composer metadata, Laravel testy, frontend buil
 ## Technologický stack
 
 - Laravel
-- PHP 8.4+
+- PHP 8.4.1 nebo novější z řady PHP 8.x
+- Node.js pro sestavení assetů: 20.19+ v řadě 20.x nebo 22.13+ v řadě 22.x (doporučeno aktuální Node 22 LTS).
 - MariaDB nebo MySQL
 - LDAP kompatibilní adresářový server
 - Nasazení kompatibilní s Nginx nebo Apache

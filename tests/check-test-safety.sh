@@ -3,46 +3,81 @@
 set -euo pipefail
 
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-config_cache="${project_root}/bootstrap/cache/config.php"
-
-if [[ -e "${config_cache}" || -L "${config_cache}" ]]; then
-    printf 'Refusing to modify existing Laravel configuration cache. Use an isolated checkout.\n' >&2
-    exit 1
-fi
-
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "${scratch}"' EXIT
 
-# Keep all fixtures outside the real checkout. Only PHPUnit's preflight is
-# exercised in the scratch tree; Laravel can never boot from these fixtures.
-mkdir -p "${scratch}/tests" "${scratch}/bootstrap/cache" "${scratch}/vendor"
-cp "${project_root}/tests/bootstrap.php" "${scratch}/tests/bootstrap.php"
-printf '%s\n' '<?php' > "${scratch}/vendor/autoload.php"
+# All test cases run in a disposable application tree, never against a
+# real environment file, cache, database, or external service.
+mkdir -p "$scratch/bootstrap/cache"
+cp -- "$project_root/"{artisan,composer.json,phpunit.xml} "$scratch/"
+cp -R -- "$project_root/"{config,routes,tests} "$scratch/"
+cp -- "$project_root/bootstrap/"{app.php,providers.php} "$scratch/bootstrap/"
+ln -s -- "$project_root/vendor" "$scratch/vendor"
+cd "$scratch"
 
-check_rejection() {
+# Guard ordering is observable: if providers are loaded for a rejected
+# configuration, this marker would be written.
+cp -- bootstrap/providers.php providers.original
+cat > bootstrap/providers.php <<'PHP'
+<?php
+file_put_contents(dirname(__DIR__).'/providers-loaded', 'unexpected for rejected configuration');
+return [];
+PHP
+
+run_rejected() {
     local expected="$1"
     shift
     local status=0
-    "$@" > "${scratch}/output" 2>&1 || status=$?
-    if [[ "${status}" != 86 ]] ||
-        ! grep -Fxq 'PurelyDesk tests were stopped to protect a non-test database.' "${scratch}/output" ||
-        ! grep -Fxq -- "- ${expected}" "${scratch}/output"; then
-        printf 'Safety preflight did not reject the unsafe test configuration as expected.\n' >&2
-        cat "${scratch}/output" >&2
+    rm -f -- providers-loaded
+    "$@" > output 2>&1 || status=$?
+    if [[ "$status" == 0 ]] ||
+        ! grep -Fq 'PurelyDesk tests were stopped to protect a non-test database.' output ||
+        ! grep -Fq -- "$expected" output ||
+        [[ -e providers-loaded ]]; then
+        printf 'Safety preflight did not reject before loading providers (%s).\n' "$expected" >&2
+        cat output >&2
         return 1
     fi
 }
 
-environment=(env -u APP_CONFIG_CACHE APP_ENV=testing DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL=)
-preflight=("${PHP_BINARY:-php}" "${scratch}/tests/bootstrap.php")
+environment=(env -u APP_CONFIG_CACHE -u APP_ENV -u DB_CONNECTION -u DB_DATABASE -u DB_URL)
+artisan=("${PHP_BINARY:-php}" artisan test --list-tests)
+composer_cmd=(composer test -- --list-tests)
+printf '%s\n' '<?php return ["immutable test marker"];' > bootstrap/cache/config.php
+cp -- bootstrap/cache/config.php noncache-copy
+for entry in artisan composer_cmd; do
+    declare -n cmd="$entry"
+    run_rejected 'A Laravel configuration cache exists.' "${environment[@]}" "${cmd[@]}"
+    cmp -- noncache-copy bootstrap/cache/config.php
+done
+rm -- bootstrap/cache/config.php
 
-printf '%s\n' '<?php return [];' > "${scratch}/bootstrap/cache/config.php"
-check_rejection 'Laravel configuration cache exists at bootstrap/cache/config.php.' "${environment[@]}" "${preflight[@]}"
-rm -- "${scratch}/bootstrap/cache/config.php"
+printf '%s\n' '<?php return ["immutable alternate test marker"];' > alternate.php
+cp -- alternate.php alternate-copy
+for name in .env .env.testing; do
+    printf 'APP_CONFIG_CACHE="%s/alternate.php"\n' "$scratch" > "$name"
+    run_rejected "APP_CONFIG_CACHE must not be defined in $name." "${environment[@]}" "${artisan[@]}"
+    run_rejected "APP_CONFIG_CACHE must be unset in the test process." "${environment[@]}" APP_CONFIG_CACHE="$scratch/alternate.php" "${composer_cmd[@]}"
+    cmp -- alternate-copy alternate.php
+    rm -- "$name"
+done
+printf 'APP_CONFIG_CACHE=""\n' > .env.testing
+run_rejected 'APP_CONFIG_CACHE must not be defined in .env.testing.' "${environment[@]}" "${composer_cmd[@]}"
+printf 'APP_CONFIG_CACHE="%s/alternate.php"\n' "$scratch" > .env
+run_rejected 'APP_CONFIG_CACHE must not be defined in .env.' "${environment[@]}" "${artisan[@]}"
+cmp -- alternate-copy alternate.php
+rm -- .env .env.testing
 
-check_rejection 'APP_CONFIG_CACHE must be unset for tests.' "${environment[@]}" APP_CONFIG_CACHE="${scratch}/alternate.php" "${preflight[@]}"
-check_rejection 'DB_CONNECTION must be sqlite; process value is mysql.' "${environment[@]}" DB_CONNECTION=mysql "${preflight[@]}"
-check_rejection 'DB_DATABASE must be :memory:; process value is test.sqlite.' "${environment[@]}" DB_DATABASE=test.sqlite "${preflight[@]}"
-check_rejection 'DB_URL must be empty for tests.' "${environment[@]}" DB_URL=synthetic "${preflight[@]}"
-"${environment[@]}" "${preflight[@]}"
-printf 'Test database safety check passed: five invalid cases were rejected and the safe configuration was accepted.\n'
+run_rejected 'Use the testing environment for this command.' "${environment[@]}" "${PHP_BINARY:-php}" artisan --env production test --list-tests
+run_rejected 'DB_CONNECTION must have the isolated test value.' "${environment[@]}" DB_CONNECTION=mysql "${artisan[@]}"
+run_rejected 'DB_DATABASE must have the isolated test value.' "${environment[@]}" DB_DATABASE=synthetic.sqlite "${artisan[@]}"
+run_rejected 'DB_URL must have the isolated test value.' "${environment[@]}" DB_URL=synthetic "${composer_cmd[@]}"
+
+cp -- config/database.php database.original
+printf '%s\n' '<?php return ["default" => "sqlite", "connections" => ["sqlite" => ["driver" => "sqlite", "database" => "unused.sqlite"]]];' > config/database.php
+run_rejected 'Loaded Laravel configuration must use the in-memory SQLite test database.' "${environment[@]}" "${artisan[@]}"
+mv -- database.original config/database.php
+mv -- providers.original bootstrap/providers.php
+"${environment[@]}" "${artisan[@]}" > output
+"${environment[@]}" "${composer_cmd[@]}" > output
+printf 'Test safety passed: 13 refusals, both cache files preserved, both entry points accepted the safe setup.\n'

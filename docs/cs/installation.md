@@ -4,7 +4,8 @@ Tento návod popisuje čistou vývojovou nebo testovací instalaci po stažení 
 
 ## Požadavky
 
-- PHP 8.4 nebo novější podle `composer.json`.
+- PHP 8.4.1 nebo novější z řady PHP 8.x podle `composer.json`.
+- Node.js pro sestavení assetů: 20.19+ v řadě 20.x nebo 22.13+ v řadě 22.x (doporučeno aktuální Node 22 LTS).
 - Composer.
 - MariaDB nebo MySQL.
 - Web server pro testování v prohlížeči, například Nginx nebo Apache.
