@@ -10,6 +10,7 @@ use App\Models\TicketComment;
 use App\Models\TicketPriority;
 use App\Models\TicketStatus;
 use App\Models\User;
+use App\Support\HelpdeskContentLimits;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -342,6 +343,96 @@ class TicketAttachmentTest extends TestCase
                 $detailContent,
             ),
         );
+    }
+
+    public function test_internal_note_controls_attachment_even_when_attachment_is_marked_public(): void
+    {
+        $requester = $this->createUserWithRole($this->userRole);
+        $solver = $this->createUserWithRole($this->solverRole);
+        $ticket = $this->createTicket(['requester' => $requester]);
+        $note = $ticket->comments()->create([
+            'user_id' => $solver->id,
+            'visibility' => 'internal',
+            'body' => 'Internal fixture.',
+        ]);
+        $attachment = $this->createAttachment($ticket, $solver, [
+            'ticket_comment_id' => $note->id,
+            'original_name' => 'internal-fixture.pdf',
+        ]);
+
+        $this->actingAs($requester)->get(route('tickets.show', $ticket))
+            ->assertOk()->assertDontSee('internal-fixture.pdf');
+        $this->get(route('ticket-attachments.download', $attachment))->assertForbidden();
+        $this->get(route('ticket-attachments.preview', $attachment))->assertForbidden();
+        $this->delete(route('ticket-attachments.destroy', $attachment))->assertForbidden();
+        $this->actingAs($solver)->get(route('ticket-attachments.download', $attachment))
+            ->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('Content-Type', 'application/octet-stream');
+        Storage::disk('local')->assertExists($attachment->path);
+    }
+
+    public function test_upload_size_and_comment_length_limits_preserve_existing_files(): void
+    {
+        $user = $this->createUserWithRole($this->userRole);
+        $ticket = $this->createTicket(['requester' => $user]);
+        $body = str_repeat('ž', HelpdeskContentLimits::TEXT_CHARACTERS);
+        $this->actingAs($user)->post(route('tickets.comments.store', $ticket), [
+            'body' => $body,
+            'attachments' => [UploadedFile::fake()->create('at-limit.pdf', 1024, 'application/pdf')],
+        ])->assertSessionHasNoErrors();
+
+        $attachment = TicketAttachment::query()->sole();
+        $this->assertMatchesRegularExpression('/^[a-f0-9-]{36}$/D', basename($attachment->path));
+        $this->assertSame('at-limit.pdf', $attachment->original_name);
+        $this->post(route('tickets.comments.store', $ticket), [
+            'body' => $body.'ž',
+            'attachments' => [UploadedFile::fake()->create('over-limit.pdf', 1025, 'application/pdf')],
+        ])->assertSessionHasErrorsIn('comment', ['body', 'attachments.0']);
+        $this->assertDatabaseCount('ticket_attachments', 1);
+        $this->assertDatabaseCount('ticket_comments', 1);
+        $this->assertSame([$attachment->path], Storage::disk('local')->allFiles());
+    }
+
+    public function test_failure_during_a_second_attachment_rolls_back_first_file_and_comment(): void
+    {
+        $user = $this->createUserWithRole($this->userRole);
+        $ticket = $this->createTicket(['requester' => $user]);
+        TicketAttachment::creating(static function (TicketAttachment $attachment): void {
+            if ($attachment->original_name === 'second.pdf') {
+                throw new \RuntimeException('Synthetic metadata failure.');
+            }
+        });
+
+        $this->actingAs($user)->post(route('tickets.comments.store', $ticket), [
+            'body' => 'Synthetic attachment batch.',
+            'attachments' => [
+                UploadedFile::fake()->create('first.pdf', 1, 'application/pdf'),
+                UploadedFile::fake()->create('second.pdf', 1, 'application/pdf'),
+            ],
+        ])->assertServerError();
+
+        $this->assertDatabaseCount('ticket_comments', 0);
+        $this->assertDatabaseCount('ticket_attachments', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_public_disk_and_non_raster_preview_are_not_served(): void
+    {
+        $user = $this->createUserWithRole($this->userRole);
+        $ticket = $this->createTicket(['requester' => $user]);
+        $attachment = $this->createAttachment($ticket, $user, ['mime_type' => 'image/svg+xml']);
+        $this->actingAs($user)->get(route('ticket-attachments.preview', $attachment))->assertNotFound();
+        $attachment->update(['disk' => 'public']);
+        $this->get(route('ticket-attachments.download', $attachment))->assertNotFound();
+
+        config()->set('helpdesk.attachments.disk', 'public');
+        Storage::fake('public');
+        $this->post(route('tickets.comments.store', $ticket), [
+            'body' => 'Synthetic upload.',
+            'attachments' => [UploadedFile::fake()->create('fixture.pdf', 1, 'application/pdf')],
+        ])->assertServerError();
+        $this->assertSame([], Storage::disk('public')->allFiles());
+        $this->assertDatabaseCount('ticket_comments', 0);
     }
 
     private function createUserWithRole(Role $role, array $attributes = []): User

@@ -100,3 +100,7 @@ php artisan test
 ```
 
 Review Laravel security releases and apply patches promptly.
+
+### Content limits and mail diagnostics
+
+Ticket descriptions, comments, notes and announcements allow up to 16,000 characters per input. Announcement HTML is parsed and rebuilt from an allowlist; sanitized output over 65,000 bytes is refused. Incoming mail is limited to 26 MiB of raw input, 12 nested MIME levels below the root and 100 parts including containers. The 16,000-character limit also applies to inbound comment text. Mail failure logging records a fixed event and, where useful, the exception type rather than the exception message or mail content. Existing logs and historical diagnostic records are unchanged.

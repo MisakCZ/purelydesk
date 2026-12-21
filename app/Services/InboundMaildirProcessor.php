@@ -7,6 +7,7 @@ use App\Models\Ticket;
 use App\Models\TicketReplyToken;
 use App\Models\User;
 use App\Policies\TicketPolicy;
+use App\Support\HelpdeskContentLimits;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -72,20 +73,27 @@ class InboundMaildirProcessor
 
     private function processFile(string $filePath): string
     {
-        $raw = @file_get_contents($filePath);
+        $raw = @file_get_contents($filePath, false, null, 0, HelpdeskContentLimits::MAIL_BYTES + 1);
 
         if ($raw === false) {
-            Log::error('Unable to read inbound mail file.', ['path' => $filePath]);
+            Log::error('Unable to read inbound mail file.');
             $this->moveTo($filePath, (string) config('helpdesk.inbound.maildir_failed_path'));
 
             return 'failed';
         }
 
         try {
-            $status = $this->processRaw($raw);
+            if (strlen($raw) > HelpdeskContentLimits::MAIL_BYTES) {
+                $this->recordFailure($raw, 'message_size_limit');
+                $status = 'failed';
+            } else {
+                $status = $this->processRaw($raw);
+            }
+        } catch (\LengthException) {
+            $this->recordFailure($raw, 'mime_limit');
+            $status = 'failed';
         } catch (\Throwable $exception) {
             Log::error('Inbound mail processing failed.', [
-                'path' => $filePath,
                 'exception' => $exception::class,
             ]);
             $this->recordFailure($raw, 'processing_error');
@@ -158,9 +166,13 @@ class InboundMaildirProcessor
                 return $deny('permission_denied');
             }
 
-            $body = $this->cleanReplyBody(str_ireplace($tokenValue, '[redacted]', $parsed->body));
+            $body = $this->cleanReplyBody(str_ireplace($tokenValue, '[redacted]', mb_scrub($parsed->body, 'UTF-8')));
             if ($body === '') {
                 return $deny('empty_body');
+            }
+
+            if (mb_strlen($body, 'UTF-8') > HelpdeskContentLimits::TEXT_CHARACTERS) {
+                return $deny('body_size_limit');
             }
 
             // Preserve deduplication for previously accepted mail without trusting
@@ -300,7 +312,7 @@ class InboundMaildirProcessor
     private function moveTo(string $filePath, string $targetDirectory): void
     {
         if (! is_dir($targetDirectory) && ! @mkdir($targetDirectory, 0775, true) && ! is_dir($targetDirectory)) {
-            Log::error('Unable to create inbound mail target directory.', ['path' => $targetDirectory]);
+            Log::error('Unable to create inbound mail target directory.');
 
             return;
         }
@@ -312,10 +324,7 @@ class InboundMaildirProcessor
         }
 
         if (! @rename($filePath, $targetPath)) {
-            Log::error('Unable to move inbound mail file.', [
-                'source' => $filePath,
-                'target' => $targetPath,
-            ]);
+            Log::error('Unable to move inbound mail file.');
         }
     }
 }

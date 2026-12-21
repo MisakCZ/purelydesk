@@ -52,7 +52,7 @@ class TicketAttachment extends Model
 
     public function isImage(): bool
     {
-        return str_starts_with((string) $this->mime_type, 'image/');
+        return in_array($this->mime_type, ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], true);
     }
 
     public function formattedSize(): string

@@ -6,10 +6,12 @@ use App\Http\Requests\StoreAnnouncementRequest;
 use App\Models\Announcement;
 use App\Models\User;
 use App\Policies\AnnouncementPolicy;
+use App\Support\HelpdeskContentLimits;
 use App\Support\ResolvesHelpdeskUser;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 
 class AnnouncementController extends Controller
 {
@@ -116,12 +118,16 @@ class AnnouncementController extends Controller
     private function buildAnnouncementAttributes(StoreAnnouncementRequest $request, ?int $authorId): array
     {
         $validated = $request->validated();
+        $body = Announcement::sanitizeBodyHtml($validated['body']);
+        if (strlen($body) > HelpdeskContentLimits::STORED_HTML_BYTES) {
+            throw ValidationException::withMessages(['body' => __('announcements.validation.body_too_large')]);
+        }
 
         $attributes = [
             'department_id' => null,
             'author_id' => $authorId,
             'title' => $validated['title'],
-            'body' => Announcement::sanitizeBodyHtml($validated['body']),
+            'body' => $body,
             'visibility' => 'public',
             'is_active' => $request->has('is_active'),
             'starts_at' => $this->parseDateTime($validated['starts_at'] ?? null),

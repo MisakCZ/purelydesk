@@ -2,10 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use Carbon\CarbonInterface;
-use App\Http\Requests\UpdateTicketPinRequest;
-use App\Http\Requests\UpdateTicketCategoryRequest;
 use App\Http\Requests\UpdateTicketAssigneeRequest;
+use App\Http\Requests\UpdateTicketCategoryRequest;
+use App\Http\Requests\UpdateTicketPinRequest;
 use App\Http\Requests\UpdateTicketPriorityRequest;
 use App\Http\Requests\UpdateTicketRequesterRequest;
 use App\Http\Requests\UpdateTicketStatusRequest;
@@ -19,20 +18,23 @@ use App\Models\TicketPriority;
 use App\Models\TicketStatus;
 use App\Models\User;
 use App\Policies\TicketPolicy;
-use App\Support\LocaleManager;
-use App\Support\ResolvesHelpdeskUser;
-use App\Services\TicketHistoryService;
 use App\Services\TicketActivityService;
 use App\Services\TicketAttachmentService;
+use App\Services\TicketHistoryService;
 use App\Services\TicketNotificationService;
 use App\Services\TicketWatcherService;
 use App\Services\TicketWorkflowAutomationService;
-use Illuminate\Database\Eloquent\Builder;
+use App\Support\HelpdeskContentLimits;
+use App\Support\LocaleManager;
+use App\Support\ResolvesHelpdeskUser;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -42,8 +44,11 @@ class TicketController extends Controller
     use ResolvesHelpdeskUser;
 
     private const INDEX_FILTERS_SESSION_KEY = 'tickets.index.filters';
+
     private const DEFAULT_INDEX_SORT = 'updated_at';
+
     private const DEFAULT_INDEX_DIRECTION = 'desc';
+
     private const INDEX_SORT_COLUMNS = [
         'number',
         'subject',
@@ -51,6 +56,7 @@ class TicketController extends Controller
         'priority',
         'updated_at',
     ];
+
     private const INDEX_SORT_DIRECTIONS = [
         'asc',
         'desc',
@@ -163,6 +169,7 @@ class TicketController extends Controller
             'assignee:id,name,display_name,username',
             'archivedBy:id,name,display_name,username',
             'directAttachments' => fn ($query) => $query
+                ->whereIn('visibility', $canViewInternalNotes ? ['public', 'internal'] : ['public'])
                 ->with('uploader:id,name,display_name,username')
                 ->orderBy('created_at'),
             'watchers' => fn ($query) => $query->orderBy('users.name'),
@@ -182,26 +189,26 @@ class TicketController extends Controller
             $ticket->setRelation('internalComments', collect());
         }
 
+        $visibleAttachments = fn ($query) => $query
+            ->where('ticket_id', $ticket->id)
+            ->whereIn('visibility', $canViewInternalNotes ? ['public', 'internal'] : ['public'])
+            ->with('uploader:id,name,display_name,username')
+            ->orderBy('created_at');
+
         if (TicketComment::supportsThreading()) {
             $ticket->load([
                 'publicRootComments' => fn ($query) => $query
                     ->with([
                         'user:id,name,display_name,username',
-                        'attachments' => fn ($attachmentQuery) => $attachmentQuery
-                            ->with('uploader:id,name,display_name,username')
-                            ->orderBy('created_at'),
+                        'attachments' => $visibleAttachments,
                         'publicReplies' => fn ($replyQuery) => $replyQuery
                             ->with([
                                 'user:id,name,display_name,username',
-                                'attachments' => fn ($attachmentQuery) => $attachmentQuery
-                                    ->with('uploader:id,name,display_name,username')
-                                    ->orderBy('created_at'),
+                                'attachments' => $visibleAttachments,
                                 'publicReplies' => fn ($nestedReplyQuery) => $nestedReplyQuery
                                     ->with([
                                         'user:id,name,display_name,username',
-                                        'attachments' => fn ($attachmentQuery) => $attachmentQuery
-                                            ->with('uploader:id,name,display_name,username')
-                                            ->orderBy('created_at'),
+                                        'attachments' => $visibleAttachments,
                                     ])
                                     ->orderBy('created_at')
                                     ->orderBy('id'),
@@ -219,9 +226,7 @@ class TicketController extends Controller
                 'publicComments' => fn ($query) => $query
                     ->with([
                         'user:id,name,display_name,username',
-                        'attachments' => fn ($attachmentQuery) => $attachmentQuery
-                            ->with('uploader:id,name,display_name,username')
-                            ->orderBy('created_at'),
+                        'attachments' => $visibleAttachments,
                     ])
                     ->orderBy('created_at')
                     ->orderBy('id'),
@@ -460,23 +465,28 @@ class TicketController extends Controller
             'ticket_status_id' => $initialStatus->id,
         ];
 
-        $ticket = Ticket::query()->create($attributes);
+        $ticket = DB::transaction(function () use ($attributes, $request, $actor): Ticket {
+            $ticket = Ticket::query()->create($attributes);
 
-        $ticket->update([
-            'ticket_number' => $this->generateTicketNumber($ticket),
-        ]);
+            $ticket->update([
+                'ticket_number' => $this->generateTicketNumber($ticket),
+            ]);
 
-        $ticket->refresh();
-        $ticket->load($this->ticketSnapshotRelations());
-        $this->ensureOriginalSnapshot($ticket, 'create');
-        $this->ticketActivityService()->recordTicketCreated($ticket, $actor);
-        $this->ticketAttachmentService()->storeMany(
-            $ticket,
-            $request->file('attachments', []),
-            $actor,
-            visibility: 'public',
-        );
-        $this->ticketWatcherService()->syncAutomaticParticipants($ticket);
+            $ticket->refresh();
+            $ticket->load($this->ticketSnapshotRelations());
+            $this->ensureOriginalSnapshot($ticket, 'create');
+            $this->ticketActivityService()->recordTicketCreated($ticket, $actor);
+            $this->ticketWatcherService()->syncAutomaticParticipants($ticket);
+            $this->ticketAttachmentService()->storeMany(
+                $ticket,
+                $request->file('attachments', []),
+                $actor,
+                visibility: 'public',
+            );
+
+            return $ticket;
+        });
+
         $this->ticketNotificationService()->notify($ticket, 'created', $actor, excludeActor: false);
         $this->storeTicketIndexFilters(
             $request,
@@ -754,8 +764,7 @@ class TicketController extends Controller
         ?User $actor,
         array $before,
         ?int $ticketActivityId = null,
-    ): void
-    {
+    ): void {
         $ticket->load([
             'status:id,name,slug',
             'assignee:id,name,display_name,username,email,preferred_locale',
@@ -1387,11 +1396,10 @@ class TicketController extends Controller
         bool $allowVisibility,
         bool $allowSensitiveVisibility = false,
         bool $allowExpectedResolution = false,
-    ): array
-    {
+    ): array {
         $rules = [
             'subject' => ['required', 'string', 'max:255'],
-            'description' => ['required', 'string'],
+            'description' => ['required', 'string', 'max:'.HelpdeskContentLimits::TEXT_CHARACTERS],
             'priority_id' => ['required', 'integer', 'exists:ticket_priorities,id'],
             'category_id' => ['required', 'integer', 'exists:ticket_categories,id'],
         ];

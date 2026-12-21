@@ -3,6 +3,7 @@
 namespace App\Policies;
 
 use App\Models\Ticket;
+use App\Models\TicketAttachment;
 use App\Models\User;
 
 class TicketPolicy
@@ -115,6 +116,25 @@ class TicketPolicy
     public function commentInternal(?User $user, Ticket $ticket): bool
     {
         return $this->canManageInternalNotes($user, $ticket);
+    }
+
+    public function viewAttachment(?User $user, TicketAttachment $attachment): bool
+    {
+        $ticket = $attachment->ticket;
+        if (! $ticket instanceof Ticket || ! $this->view($user, $ticket)
+            || ! in_array($attachment->visibility, ['public', 'internal'], true)) {
+            return false;
+        }
+
+        $comment = $attachment->comment;
+        if ($attachment->ticket_comment_id !== null
+            && ($comment === null || (int) $comment->ticket_id !== (int) $ticket->id
+                || ! in_array($comment->visibility, ['public', 'internal'], true))) {
+            return false;
+        }
+
+        return ($attachment->visibility === 'public' && ($comment === null || $comment->visibility === 'public'))
+            || $this->viewInternalNotes($user, $ticket);
     }
 
     public function deleteAttachment(?User $user, Ticket $ticket): bool
