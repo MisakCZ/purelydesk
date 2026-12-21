@@ -339,15 +339,11 @@ Outgoing ticket notifications include a tokenized `Reply-To` address only when i
 helpdesk-replies+<token>@helpdesk.example.org
 ```
 
-The token is random and bound to a specific ticket and recipient user. When a reply is received, the token is the primary way to identify both the ticket and the expected sender. The subject also contains a stable ticket marker such as:
+The token is a 30-day bearer credential for one ticket and one recipient. A new notification renews an expired credential; earlier email threads then require the web ticket link or a fresh notification. Do not forward tokenized replies. A matching `From` address identifies the expected active account; it is **not** independent proof of sender authenticity. Restrict write access to Maildir to the trusted mail delivery service and enforce sender authentication at the mail gateway. Keep inbound replies disabled until that boundary has been verified outside production.
 
-```text
-[Helpdesk #2026-001]
-```
+Only a single token in the configured plus address authorizes a reply; subject text alone, or a token pasted into the body or subject, does not. A recognized ticket marker must agree with the token. The current public-comment policy applies to public, internal and private tickets. Accepted email only adds a public comment; it never creates or updates a ticket or writes an internal note. If plus addressing is unavailable or disabled, use the web ticket link to comment.
 
-The subject marker is only a fallback for locating a candidate ticket. It is not enough by itself to authorize a comment. The sender must exist in the local `users` table, match the e-mail address in `From`, and pass the current ticket policy checks.
-
-If `HELPDESK_INBOUND_USE_PLUS_ADDRESSING=false`, outgoing notifications use the base reply address without a token in the address. In that mode, subject fallback can work only for requester or assignee replies and still requires permission checks.
+The poller deduplicates accepted replies by ticket, account, and Message-ID (or exact message bytes if a usable ID is absent). Comment, activity and acceptance are committed together; notices are attempted afterward. A failed notice does not cause the comment to be posted again. This is not a guaranteed mail-delivery queue.
 
 If `HELPDESK_INBOUND_MAIL_ENABLED=false`, outbound ticket notifications do not include the reply marker and do not use a tokenized `Reply-To` address. Users should add comments through the web ticket detail link instead. Enable inbound replies only after Maildir delivery and mail routing have been tested end to end.
 

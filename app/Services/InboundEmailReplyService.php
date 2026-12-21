@@ -6,6 +6,8 @@ use App\Models\IncomingEmail;
 use App\Models\Ticket;
 use App\Models\TicketComment;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class InboundEmailReplyService
@@ -27,48 +29,66 @@ class InboundEmailReplyService
         string $cleanBody,
         array $attachments = [],
     ): TicketComment {
-        $incomingEmail = IncomingEmail::query()->firstOrCreate(
-            ['message_id' => $messageId],
-            [
+        return DB::transaction(function () use ($ticket, $sender, $senderEmail, $messageId, $cleanBody, $attachments): TicketComment {
+            $incomingEmail = IncomingEmail::query()->firstOrCreate(
+                ['message_id' => $messageId],
+                [
+                    'ticket_id' => $ticket->id,
+                    'sender_user_id' => $sender->id,
+                    'sender_email' => $senderEmail,
+                ],
+            );
+
+            if (! $incomingEmail->wasRecentlyCreated) {
+                if ((int) $incomingEmail->ticket_id !== (int) $ticket->id
+                    || (int) $incomingEmail->sender_user_id !== (int) $sender->id) {
+                    throw new \LogicException('Inbound reply scope mismatch.');
+                }
+
+                return $incomingEmail->comment()->firstOrFail();
+            }
+
+            $hasRejectedAttachments = $this->hasRealAttachments($attachments);
+
+            $comment = TicketComment::query()->create([
                 'ticket_id' => $ticket->id,
+                'user_id' => $sender->id,
+                'visibility' => 'public',
+                'body' => $this->commentBody($cleanBody, $sender, $hasRejectedAttachments),
+            ]);
+
+            $incomingEmail->forceFill([
+                'ticket_id' => $ticket->id,
+                'ticket_comment_id' => $comment->id,
                 'sender_user_id' => $sender->id,
                 'sender_email' => $senderEmail,
-            ],
-        );
+                'status' => 'processed',
+                'processed_at' => now(),
+            ])->save();
 
-        if ($incomingEmail->ticket_comment_id !== null) {
-            return $incomingEmail->comment()->firstOrFail();
-        }
+            $activity = $this->ticketActivityService->recordPublicComment($ticket, $comment, $sender);
+            DB::afterCommit(function () use ($ticket, $comment, $sender, $activity, $hasRejectedAttachments, $incomingEmail, $senderEmail): void {
+                try {
+                    $this->ticketNotificationService->notify($ticket, 'public_comment', $sender, [
+                        'comment_body' => $comment->body,
+                        'is_reply' => false,
+                        'ticket_activity_id' => $activity->id,
+                    ]);
+                } catch (\Throwable $exception) {
+                    Log::warning('Inbound comment notification failed.', ['exception' => $exception::class]);
+                }
 
-        $hasRejectedAttachments = ! config('helpdesk.inbound.import_attachments')
-            && $this->hasRealAttachments($attachments);
+                if ($hasRejectedAttachments) {
+                    try {
+                        $this->sendAttachmentRejectedNotice($incomingEmail, $ticket, $sender, $senderEmail);
+                    } catch (\Throwable $exception) {
+                        Log::warning('Inbound attachment notice failed.', ['exception' => $exception::class]);
+                    }
+                }
+            });
 
-        $comment = TicketComment::query()->create([
-            'ticket_id' => $ticket->id,
-            'user_id' => $sender->id,
-            'visibility' => 'public',
-            'body' => $this->commentBody($cleanBody, $sender, $hasRejectedAttachments),
-        ]);
-
-        $incomingEmail->forceFill([
-            'ticket_id' => $ticket->id,
-            'ticket_comment_id' => $comment->id,
-            'sender_user_id' => $sender->id,
-            'sender_email' => $senderEmail,
-        ])->save();
-
-        $activity = $this->ticketActivityService->recordPublicComment($ticket, $comment, $sender);
-        $this->ticketNotificationService->notify($ticket, 'public_comment', $sender, [
-            'comment_body' => $comment->body,
-            'is_reply' => false,
-            'ticket_activity_id' => $activity->id,
-        ]);
-
-        if ($hasRejectedAttachments) {
-            $this->sendAttachmentRejectedNotice($incomingEmail, $ticket, $sender, $senderEmail);
-        }
-
-        return $comment;
+            return $comment;
+        });
     }
 
     /**

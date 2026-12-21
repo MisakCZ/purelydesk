@@ -12,6 +12,7 @@ use App\Models\TicketStatus;
 use App\Models\User;
 use App\Services\InboundAttachmentRejectedNotifier;
 use App\Services\InboundEmailReplyService;
+use App\Services\TicketActivityService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Mail\Message;
 use Illuminate\Support\Facades\Mail;
@@ -40,7 +41,7 @@ class InboundEmailReplyTest extends TestCase
         config()->set('helpdesk.inbound.import_attachments', false);
         config()->set('helpdesk.inbound.notify_rejected_attachments', true);
 
-        $this->fakeNotifier = new FakeInboundAttachmentRejectedNotifier();
+        $this->fakeNotifier = new FakeInboundAttachmentRejectedNotifier;
         $this->app->instance(InboundAttachmentRejectedNotifier::class, $this->fakeNotifier);
 
         $this->userRole = Role::query()->create([
@@ -197,7 +198,7 @@ class InboundEmailReplyTest extends TestCase
         Mail::shouldReceive('send')
             ->once()
             ->withArgs(function (string $view, array $data, callable $callback): bool {
-                $email = new Email();
+                $email = new Email;
                 $callback(new Message($email));
 
                 $headers = $email->getHeaders();
@@ -212,7 +213,36 @@ class InboundEmailReplyTest extends TestCase
                 return true;
             });
 
-        (new InboundAttachmentRejectedNotifier())->send($ticket, 'sender@example.org', 'en');
+        (new InboundAttachmentRejectedNotifier)->send($ticket, 'sender@example.org', 'en');
+    }
+
+    public function test_failed_activity_write_rolls_back_the_reply_and_sends_no_notice(): void
+    {
+        $sender = $this->createUser();
+        $ticket = $this->createTicket($sender);
+        $failure = new \RuntimeException('Synthetic persistence error.');
+        $this->mock(TicketActivityService::class)
+            ->shouldReceive('recordPublicComment')
+            ->once()
+            ->andThrow($failure);
+
+        try {
+            $this->service()->processReply(
+                $ticket,
+                $sender,
+                $sender->email,
+                '<rollback@example.org>',
+                'Synthetic message.',
+                [$this->realAttachment()],
+            );
+            $this->fail('The failed transaction must propagate.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame($failure, $exception);
+        }
+
+        $this->assertDatabaseCount('ticket_comments', 0);
+        $this->assertDatabaseCount('incoming_emails', 0);
+        $this->assertSame([], $this->fakeNotifier->sent);
     }
 
     private function service(): InboundEmailReplyService
