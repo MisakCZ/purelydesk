@@ -23,11 +23,11 @@ This guide describes a clean development or test installation after cloning the 
 ## Clone the Repository
 
 ```bash
-git clone https://github.com/example/helpdesk.git
-cd helpdesk
+git clone https://github.com/MisakCZ/purelydesk.git
+cd purelydesk
 ```
 
-Replace the repository URL with the real GitHub URL of your fork or project.
+Use your fork's URL if appropriate. For an existing installation, use the [upgrade checklist](upgrade.md).
 
 ## Install PHP Dependencies
 
@@ -148,8 +148,11 @@ The demo users are created with `auth_source=local-demo` and assigned the matchi
 
 ## Run Tests
 
+Use a separate, uncached test checkout, a disposable APP_KEY and no live service configuration. Do not use the installation's MariaDB database or clear its configuration cache to run tests.
+
 ```bash
-php artisan test
+composer test-safety
+APP_ENV=testing DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= MAIL_MAILER=array php artisan test
 ```
 
 Tests should pass before you start changing the application.
