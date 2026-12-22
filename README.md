@@ -43,6 +43,7 @@ Continuous integration runs Composer validation, Laravel tests, frontend build, 
 - [Installation](docs/en/installation.md)
 - [Architecture and ticket flow](docs/en/architecture.md)
 - [Deployment](docs/en/deployment.md)
+- [Upgrading an existing installation](docs/en/upgrade.md)
 - [LDAP configuration](docs/en/ldap.md)
 - [Mail notifications](docs/en/mail.md)
 - [Attachments](docs/en/attachments.md)
@@ -58,15 +59,17 @@ Continuous integration runs Composer validation, Laravel tests, frontend build, 
 ## Quick Start
 
 ```bash
-git clone https://github.com/example/helpdesk.git
-cd helpdesk
+git clone https://github.com/MisakCZ/purelydesk.git
+cd purelydesk
 composer install
 cp .env.example .env
+# Configure .env for an empty development/test database before continuing.
 php artisan key:generate
 php artisan migrate
 php artisan db:seed
-php artisan test
 ```
+
+Run automated tests only in a separate, uncached test checkout with SQLite `:memory:` as described in [AGENTS.md](AGENTS.md). For an existing installation, use the [upgrade checklist](docs/en/upgrade.md).
 
 After cloning, update `.env` for your database, LDAP server, mail settings, and application URL. See the documentation links above for details.
 

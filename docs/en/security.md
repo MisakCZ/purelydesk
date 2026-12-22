@@ -91,15 +91,7 @@ Encrypt backups if they contain ticket content, personal data, or attachments.
 
 ## Dependency Updates
 
-Keep Composer dependencies updated:
-
-```bash
-composer outdated
-composer update
-php artisan test
-```
-
-Review Laravel security releases and apply patches promptly.
+Review and update dependencies in an isolated maintenance branch, then validate the exact lockfiles and run the test suite. On production, install only an approved release's locked dependencies; do not run `composer update`. See [Upgrading](upgrade.md).
 
 ### Content limits and mail diagnostics
 

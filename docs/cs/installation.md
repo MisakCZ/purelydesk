@@ -23,11 +23,11 @@ Tento návod popisuje čistou vývojovou nebo testovací instalaci po stažení 
 ## Stažení repozitáře
 
 ```bash
-git clone https://github.com/example/helpdesk.git
-cd helpdesk
+git clone https://github.com/MisakCZ/purelydesk.git
+cd purelydesk
 ```
 
-URL repozitáře nahraďte skutečnou GitHub URL svého forku nebo projektu.
+Pokud pracujete s forkem, použijte jeho URL. Pro existující instalaci použijte [postup aktualizace](upgrade.md).
 
 ## Instalace PHP závislostí
 
@@ -148,8 +148,11 @@ Demo uživatelé jsou vytvořeni s `auth_source=local-demo` a dostanou odpovída
 
 ## Spuštění testů
 
+Použijte oddělený testovací checkout bez cache konfigurace, jednorázový APP_KEY a bez připojení k živým službám. Nepoužívejte databázi MariaDB běžící instalace ani její cache nemažte kvůli testu.
+
 ```bash
-php artisan test
+composer test-safety
+APP_ENV=testing DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= MAIL_MAILER=array php artisan test
 ```
 
 Testy by měly projít předtím, než začnete aplikaci upravovat.

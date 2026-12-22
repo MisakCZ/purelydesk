@@ -43,6 +43,8 @@ Continuous integration ověřuje Composer metadata, Laravel testy, frontend buil
 - [Instalace](docs/cs/installation.md)
 - [Architektura a tok ticketu](docs/cs/architecture.md)
 - [Nasazení](docs/cs/deployment.md)
+- [Aktualizace existující instalace](docs/cs/upgrade.md)
+- [Přehled připravovaného vydání](docs/cs/release-notes.md)
 - [LDAP konfigurace](docs/cs/ldap.md)
 - [E-mailové notifikace](docs/cs/mail.md)
 - [Přílohy](docs/cs/attachments.md)
@@ -58,15 +60,17 @@ Continuous integration ověřuje Composer metadata, Laravel testy, frontend buil
 ## Rychlý start
 
 ```bash
-git clone https://github.com/example/helpdesk.git
-cd helpdesk
+git clone https://github.com/MisakCZ/purelydesk.git
+cd purelydesk
 composer install
 cp .env.example .env
+# Než budete pokračovat, nastavte .env pro prázdnou vývojovou/testovací DB.
 php artisan key:generate
 php artisan migrate
 php artisan db:seed
-php artisan test
 ```
+
+Automatizované testy spouštějte pouze v odděleném checkoutu bez cache konfigurace s SQLite `:memory:` podle [AGENTS.md](AGENTS.md). Pro existující instalaci použijte [postup aktualizace](docs/cs/upgrade.md).
 
 Po stažení upravte `.env` pro databázi, LDAP server, poštu a URL aplikace. Podrobnosti jsou v odkazované dokumentaci výše.
 

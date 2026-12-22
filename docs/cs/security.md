@@ -91,15 +91,7 @@ Zálohy šifrujte, pokud obsahují obsah ticketů, osobní údaje nebo přílohy
 
 ## Aktualizace závislostí
 
-Udržujte Composer závislosti aktuální:
-
-```bash
-composer outdated
-composer update
-php artisan test
-```
-
-Sledujte bezpečnostní vydání Laravelu a opravy aplikujte včas.
+Závislosti revidujte a aktualizujte v izolované pracovní větvi, poté ověřte přesné lock soubory a testy. Na produkci instalujte pouze zamčené závislosti schváleného vydání; nespouštějte `composer update`. Viz [Aktualizace](upgrade.md).
 
 ### Limity obsahu a diagnostika pošty
 
